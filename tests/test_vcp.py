@@ -7,8 +7,18 @@ from tests.synth import _bars, leg, stage2_vcp
 CFG = load_config()
 
 
-def build_base(t1_low=48.0, t2_low=52.2, t3_low=55.3, tail=56.9, last=57.0, seed=2):
-    """A Stage 2 advance followed by three contractions with the given lows."""
+def build_base(t1_low=44.0, t2_low=48.6, t3_low=52.9, tail=54.4, last=54.5, seed=2):
+    """A Stage 2 advance then three contractions, each above the last.
+
+    Stepped, not a converging wedge: every rally clears the previous
+    consolidation's high before the next one forms. That is the sequence the
+    lectures teach - rise, consolidate, RISE, consolidate - and every worked
+    example in them (Amgen, Dick's) steps its boxes upward. An earlier version
+    of this fixture had the highs descending, which quietly encoded the
+    opposite assumption into most of the suite.
+
+    Defaults give depths of about 12%, 8.3% and 3.8%.
+    """
     closes, vols = [], []
 
     def push(vals, vol):
@@ -16,12 +26,12 @@ def build_base(t1_low=48.0, t2_low=52.2, t3_low=55.3, tail=56.9, last=57.0, seed
         vols.extend([vol] * len(vals))
 
     push(leg(20, 24, 120), 1_000_000)
-    push(leg(24, 60, 200), 1_400_000)
-    push(leg(60, t1_low, 18), 2_600_000)
-    push(leg(t1_low, 58, 15), 1_500_000)
-    push(leg(58, t2_low, 12), 1_500_000)
-    push(leg(t2_low, 57.5, 10), 1_100_000)
-    push(leg(57.5, t3_low, 8), 700_000)
+    push(leg(24, 50, 200), 1_400_000)
+    push(leg(50, t1_low, 18), 2_600_000)       # T1 off the 50 high
+    push(leg(t1_low, 53, 15), 1_500_000)       # rally clears 50
+    push(leg(53, t2_low, 12), 1_500_000)       # T2 off the 53 high
+    push(leg(t2_low, 55, 10), 1_100_000)       # rally clears 53
+    push(leg(55, t3_low, 8), 700_000)          # T3 off the 55 high
     push(leg(t3_low, tail, 7), 520_000)
     closes.append(last)
     vols.append(500_000)
@@ -33,8 +43,8 @@ def test_finds_three_shrinking_contractions():
     depths = [c.depth_pct for c in res.contractions]
     assert len(depths) == 3
     assert depths[0] > depths[1] > depths[2]
-    assert depths[0] == pytest.approx(20, abs=2)
-    assert depths[1] == pytest.approx(10, abs=2)
+    assert depths[0] == pytest.approx(12, abs=2)
+    assert depths[1] == pytest.approx(8.5, abs=2)
     assert depths[2] == pytest.approx(4, abs=1.5)
 
 
@@ -50,10 +60,18 @@ def test_lows_are_non_decreasing_by_construction():
     assert lows == sorted(lows)
 
 
-def test_highs_are_non_increasing_by_construction():
+def test_highs_ascend_because_each_contraction_clears_the_last():
+    """A new consolidation only starts once price is above the old range.
+
+    This asserted the opposite until the lectures were checked against it: a
+    base was allowed to have descending highs, which let a dip taken inside
+    the previous range count as the next contraction. Every worked example in
+    the course steps its consolidations upward.
+    """
     res = vcp.detect(build_base(), CFG)
     highs = [c.high for c in res.contractions]
-    assert highs == sorted(highs, reverse=True)
+    assert highs == sorted(highs), highs
+    assert len(set(highs)) == len(highs), "each contraction needs its own high"
 
 
 def test_pivot_and_support_come_from_the_final_contraction():
@@ -81,25 +99,25 @@ def test_risk_is_pivot_relative_to_the_stop_under_support():
 
 
 def test_tight_base_passes_and_wide_base_fails_the_risk_ceiling():
-    tight = vcp.detect(build_base(t3_low=55.3), CFG)
+    tight = vcp.detect(build_base(), CFG)
     assert tight.passed, tight.reason
     assert tight.metrics["risk_pct"] <= CFG["risk"]["max_risk_pct"]
 
-    wide = vcp.detect(build_base(t3_low=52.5, seed=5), CFG)
+    wide = vcp.detect(build_base(t3_low=50.0, seed=5), CFG)
     assert not wide.passed
     assert "risk" in wide.reason
 
 
 def test_a_broken_support_is_not_a_finished_consolidation():
     """If price undercuts the last low, that low was only a midpoint."""
-    res = vcp.detect(build_base(t3_low=55.3, tail=54.0, last=53.0), CFG)
+    res = vcp.detect(build_base(tail=52.0, last=51.5), CFG)
     assert not res.passed
 
 
 def test_a_stock_that_cleared_its_pivot_is_a_missed_entry_not_a_candidate():
     """The entry is the break above the pivot; a nightly screen sees it after
     the fact, so a stock already through it has to be excluded."""
-    res = vcp.detect(build_base(tail=57.4, last=58.2), CFG)
+    res = vcp.detect(build_base(tail=54.8, last=55.8), CFG)
     assert res.status == "broke_out"
     assert not res.passed
     assert "pivot already broken" in res.reason
@@ -110,7 +128,7 @@ def test_an_intraday_pierce_counts_even_if_it_closed_back_below():
     """A bar that traded through the pivot took the entry with it."""
     import pandas as pd
 
-    df = build_base(t3_low=55.3)
+    df = build_base()
     base = vcp.detect(df, CFG)
     assert base.passed, base.reason
     pivot = base.metrics["pivot"]
@@ -128,7 +146,7 @@ def test_an_intraday_pierce_counts_even_if_it_closed_back_below():
 
 
 def test_a_stock_still_under_its_pivot_stays_actionable():
-    res = vcp.detect(build_base(t3_low=55.3), CFG)
+    res = vcp.detect(build_base(), CFG)
     assert res.status == "actionable"
     assert res.metrics["pivot_broken"] is False
     assert res.metrics["high_since_support"] <= res.metrics["pivot"]
@@ -136,7 +154,7 @@ def test_a_stock_still_under_its_pivot_stays_actionable():
 
 
 def test_status_flags_an_extended_stock():
-    res = vcp.detect(build_base(tail=58.0, last=70.0), CFG)
+    res = vcp.detect(build_base(tail=54.9, last=68.0), CFG)
     assert res.status == "extended"
     assert not res.passed
 
@@ -185,7 +203,7 @@ def test_dryup_survives_the_breakout_it_is_supposed_to_precede():
     exact moment they triggered, because the breakout volume landed inside the
     measurement window.
     """
-    base = build_base(t3_low=55.3)
+    base = build_base()
     quiet = vcp.detect(base, CFG)
     assert quiet.passed, quiet.reason
 
@@ -199,7 +217,7 @@ def test_dryup_survives_the_breakout_it_is_supposed_to_precede():
 
 def test_dryup_is_stable_as_bars_are_added_after_the_pattern():
     """The reading describes the consolidation, so it must not drift with time."""
-    base = build_base(t3_low=55.3)
+    base = build_base()
     before = vcp.detect(base, CFG).metrics["volume_dryup_ratio"]
     after = vcp.detect(
         _append_breakout(base, vcp.detect(base, CFG).metrics["pivot"]), CFG
@@ -211,7 +229,7 @@ def test_a_noisy_final_contraction_still_fails_the_dryup_check():
     """The check must keep rejecting patterns whose final T is not quiet."""
     import numpy as np
 
-    df = build_base(t3_low=55.3)
+    df = build_base()
     res = vcp.detect(df, CFG)
     final = res.contractions[-1]
     loud = df.copy()
@@ -223,7 +241,7 @@ def test_a_noisy_final_contraction_still_fails_the_dryup_check():
 
 
 def test_recent_volume_is_reported_but_not_decisive():
-    base = build_base(t3_low=55.3)
+    base = build_base()
     res = vcp.detect(_append_breakout(base, vcp.detect(base, CFG).metrics["pivot"]), CFG)
     # The trailing window is loud during a breakout...
     assert res.metrics["recent_volume_vs_50d"] > 1.0
@@ -385,7 +403,7 @@ def test_a_base_that_has_barely_formed_is_rejected():
     """
     import pandas as pd
 
-    df = build_base(t3_low=55.3)
+    df = build_base()
     # Keep only the tail: a base that starts a handful of bars ago.
     short = df.tail(280).copy()
     res = vcp.detect(short, CFG)
@@ -396,7 +414,7 @@ def test_a_base_that_has_barely_formed_is_rejected():
 def test_base_length_below_the_floor_fails_with_a_clear_reason():
     cfg = load_config()
     cfg["vcp"]["min_base_bars"] = 500          # nothing can satisfy this
-    res = vcp.detect(build_base(t3_low=55.3), cfg)
+    res = vcp.detect(build_base(), cfg)
     assert not res.passed
     assert "base only" in res.reason
 
@@ -405,7 +423,7 @@ def test_first_contraction_beyond_fifty_percent_is_rejected():
     """Criterion 2: past 50% the stock is still in stage 4, not basing."""
     cfg = load_config()
     cfg["vcp"]["max_first_depth_pct"] = 50.0
-    deep = build_base(t1_low=28.0, t2_low=52.2, t3_low=55.3)
+    deep = build_base(t1_low=24.0)
     res = vcp.detect(deep, cfg)
     if res.contractions and res.contractions[0].depth_pct > 50:
         assert not res.passed
@@ -419,7 +437,7 @@ def test_max_entry_is_a_fixed_step_above_the_pivot():
     the pivot whenever risk exceeded that allowance, which printed an
     impossible instruction: "buy above 224.31, up to 218.74".
     """
-    res = vcp.detect(build_base(t3_low=55.3), CFG)
+    res = vcp.detect(build_base(), CFG)
     m = res.metrics
     step = CFG["vcp"]["max_entry_above_pivot_pct"]
     assert m["max_entry"] == pytest.approx(m["pivot"] * (1 + step / 100), abs=1e-3)
@@ -428,27 +446,27 @@ def test_max_entry_is_a_fixed_step_above_the_pivot():
 
 def test_the_buy_range_is_never_empty_even_on_a_wide_base():
     """Whatever the risk, the ceiling stays above the pivot."""
-    res = vcp.detect(build_base(t3_low=51.0), CFG)
+    res = vcp.detect(build_base(t3_low=49.0), CFG)
     m = res.metrics
     if m.get("pivot") is not None:
         assert m["max_entry"] > m["pivot"], (m["max_entry"], m["pivot"], m["risk_pct"])
 
 
 def test_preferred_levels_are_reported_separately_from_pass_fail():
-    res = vcp.detect(build_base(t3_low=55.3), CFG)
+    res = vcp.detect(build_base(), CFG)
     pref = res.metrics["preferred"]
     assert set(pref) == {"contractions", "base_length", "first_depth", "final_depth", "shrink"}
     assert all(isinstance(x, bool) for x in pref.values())
-    # This fixture tightens 20.2% -> 10.2% -> 4.2%, so its worst step is 0.506
-    # - a hair over half, and therefore short of the ideal. Reported, not
-    # enforced: the base still passes.
-    assert res.metrics["worst_shrink_ratio"] == pytest.approx(0.506, abs=0.02)
+    # This fixture tightens 12.2% -> 8.5% -> 3.8%, so its worst step is 0.70 -
+    # well short of the "at most half the last" ideal. Reported, not enforced:
+    # the base still passes.
+    assert res.metrics["worst_shrink_ratio"] == pytest.approx(0.70, abs=0.02)
     assert pref["shrink"] is False
     assert res.passed, res.reason
 
 
 def test_a_base_that_truly_halves_each_time_meets_the_ideal():
-    res = vcp.detect(build_base(t1_low=44.0, t2_low=53.5, t3_low=56.2), CFG)
+    res = vcp.detect(build_base(t2_low=50.5, t3_low=53.6), CFG)
     if len(res.contractions) >= 2:
         ratios = [
             res.contractions[i].depth_pct / res.contractions[i - 1].depth_pct
@@ -546,7 +564,7 @@ def test_a_widening_pause_is_recorded_rather_than_ignored_or_fatal():
 
 
 def test_a_clean_base_reports_itself_as_perfect():
-    res = vcp.detect(build_base(t3_low=55.3), CFG)
+    res = vcp.detect(build_base(), CFG)
     assert res.metrics["perfect_vcp"] is True
     assert res.metrics["widening_pauses"] == []
 
@@ -651,7 +669,7 @@ def test_profit_targets_and_breakeven_are_measured_from_the_pivot():
     buying at the pivot, the price at which you may no longer chase is also
     the price at which the stop comes up to your entry.
     """
-    res = vcp.detect(build_base(t3_low=55.3), CFG)
+    res = vcp.detect(build_base(), CFG)
     m = res.metrics
     pivot = m["pivot"]
 
@@ -694,3 +712,39 @@ def test_a_shallow_wobble_is_not_counted_as_a_contraction():
     depths = [round(c.depth_pct, 1) for c in res.contractions]
     assert len(depths) <= 4, f"wobbles are being counted as contractions: {depths}"
     assert all(d >= 3.0 for d in depths), depths
+
+
+def test_a_dip_inside_the_previous_range_is_not_a_new_contraction():
+    """The lecture's point A: a rest inside the box, not the next box.
+
+    The sequence is rise -> consolidate -> RISE -> consolidate, and each
+    consolidation tops out above the one before it. A pullback taken while
+    price is still inside the previous range never escaped it, so it belongs
+    to that consolidation however neatly its low holds.
+    """
+    from screener.vcp import _walk_cycles
+    import numpy as np
+
+    #        T1: 100 -> 88 (-12%).  Then a rally to only 96 - still under the
+    #        100 high - and a dip to 90. That is point A. Then a real breakout
+    #        to 110 and a dip to 101, which is the true second consolidation.
+    highs, lows = [], []
+    def leg(a, b, n):
+        seg = np.linspace(a, b, n)
+        highs.extend(seg * 1.002); lows.extend(seg * 0.998)
+    leg(90, 100, 8); leg(100, 88, 8)        # T1
+    leg(88, 96, 8);  leg(96, 90, 8)         # point A - inside T1's range
+    leg(90, 110, 10); leg(110, 101, 8)      # real T2, after clearing 100
+    leg(101, 106, 8)
+    h = np.array(highs); l = np.array(lows)
+    v = np.full(len(h), 1e6)
+    d = [f"d{i}" for i in range(len(h))]
+
+    got = _walk_cycles(h, l, v, d, 0, len(h) - 1, 5, 3, 3.0, True)
+    peaks = [round(c.high, 1) for c in got]
+    assert len(got) == 2, f"point A was counted as a contraction: {peaks}"
+    assert peaks[0] > 99 and peaks[1] > 109, peaks
+
+    # With the rule off, the midpoint rest comes back as a third contraction.
+    loose = _walk_cycles(h, l, v, d, 0, len(h) - 1, 5, 3, 3.0, False)
+    assert len(loose) > len(got)

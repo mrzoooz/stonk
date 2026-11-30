@@ -125,6 +125,15 @@ vcp:
   # to mean anything; the preferred level is the three months.
   min_base_bars: 20
   preferred_base_bars: 63
+  # A new consolidation only begins once price has traded above the previous
+  # consolidation's high. The lectures are explicit about the sequence - rise,
+  # consolidate, RISE, consolidate - and each box in the Amgen and Dick's
+  # charts tops out above the one before it. A dip taken while price is still
+  # inside the old range is the "midpoint rest" marked as point A on the
+  # Amgen chart: part of the same consolidation, not the next one. Without
+  # this, a pullback that never escaped T1's range was published as T2.
+  require_breakout_between_contractions: true
+
   # What counts as a consolidation rather than noise. The test is the larger
   # of an absolute floor and a multiple of the stock's own ATR, because a 2%
   # dip means nothing in a name that ranges 3% a day and a great deal in a

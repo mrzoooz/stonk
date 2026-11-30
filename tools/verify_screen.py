@@ -49,6 +49,13 @@ def check(df, res, cfg) -> list[str]:
     #    as a smooth 15.8 -> 15.1 -> 9.7.
     if [c.low for c in run] != sorted(c.low for c in run):
         bad.append("lows do not ascend")
+    # Each consolidation must sit above the previous one's high: a dip taken
+    # inside the old range never escaped it, so it is part of that same
+    # consolidation ("point A" in the Amgen lecture), not the next one.
+    if v.get("require_breakout_between_contractions", True):
+        peaks = [c.high for c in run]
+        if peaks != sorted(peaks) or len(set(peaks)) != len(peaks):
+            bad.append("a contraction does not clear the previous one's high")
     shrink = float(v.get("contraction_shrink_factor", 1.0))
     for i in range(1, len(run)):
         widens = run[i].depth_pct > run[i - 1].depth_pct * shrink

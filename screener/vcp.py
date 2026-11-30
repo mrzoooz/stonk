@@ -99,6 +99,7 @@ def _walk_cycles(
     min_swing_bars: int,
     min_bars_since_low: int,
     min_depth_pct: float = MIN_MEANINGFUL_DEPTH_PCT,
+    require_breakout: bool = True,
 ) -> list[Contraction]:
     """Find each completed consolidation between `start` and `end`.
 
@@ -129,6 +130,10 @@ def _walk_cycles(
     holds = np.flatnonzero(window <= suffix_min + 1e-12) + start
 
     seg_start = start
+    # The high of the consolidation in progress. A later dip only starts a NEW
+    # consolidation once price has traded above this - otherwise price never
+    # left the old range and the dip is a rest inside it.
+    prev_high_p = -np.inf
     for raw_low_idx in holds:
         low_idx = int(raw_low_idx)
         # The low has to sit far enough after the peak to be a decline, and far
@@ -142,6 +147,18 @@ def _walk_cycles(
         high_p, low_p = float(highs[high_idx]), float(lows[low_idx])
         if high_p <= 0:
             continue
+
+        # The lecture's sequence is rise -> consolidate -> RISE -> consolidate,
+        # and each box tops out above the one before it. A dip taken while
+        # price is still inside the previous box is the "midpoint rest" the
+        # Amgen chart marks as point A: the same consolidation, not the next
+        # one. Skipping it leaves the earlier, higher consolidation as the
+        # live one, so the pivot stays at the level price actually has to
+        # clear.
+        if require_breakout and high_p <= prev_high_p:
+            seg_start = low_idx + 1
+            continue
+
         depth = (high_p - low_p) / high_p * 100.0
         if depth < min_depth_pct:
             continue
@@ -161,6 +178,7 @@ def _walk_cycles(
                 avg_volume=float(np.mean(seg_vol)) if seg_vol.size else float("nan"),
             )
         )
+        prev_high_p = high_p
         seg_start = low_idx + 1
         if len(out) >= MAX_RAW_CONTRACTIONS:
             break
@@ -265,6 +283,7 @@ def detect(df: pd.DataFrame, cfg: dict) -> VCPResult:
         int(v.get("min_swing_bars", 3)),
         int(v.get("min_bars_since_final_low", 3)),
         floor,
+        bool(v.get("require_breakout_between_contractions", True)),
     )
     if not cycles:
         return VCPResult(False, "none", "no completed consolidation in the base window")

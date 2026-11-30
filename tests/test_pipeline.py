@@ -21,8 +21,8 @@ def screened(tmp_path):
     store = PriceStore(tmp_path / "prices.sqlite")
 
     # Volume scaled so the $900M dollar-volume filter is satisfied.
-    tight = build_base(t3_low=55.3)
-    wide = build_base(t3_low=52.5, seed=5)
+    tight = build_base()
+    wide = build_base(t3_low=50.0, seed=5)
     for df in (tight, wide):
         df["volume"] *= 40
     down_closes = leg(100, 40, 380) + [40.0]
@@ -101,7 +101,7 @@ def test_a_stale_symbol_is_dropped(tmp_path):
     from screener.config import load_config
 
     cfg = load_config()
-    df = build_base(t3_low=55.3)
+    df = build_base()
     df["volume"] *= 40
     bench = benchmark_like(df["close"])
 
