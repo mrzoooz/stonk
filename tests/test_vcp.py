@@ -664,3 +664,33 @@ def test_profit_targets_and_breakeven_are_measured_from_the_pivot():
     assert m["breakeven_trigger"] == pytest.approx(m["max_entry"], abs=1e-6)
     # Every target sits above the point where the trade is already risk-free.
     assert all(t["price"] > m["breakeven_trigger"] for t in m["profit_targets"])
+
+
+def test_a_shallow_wobble_is_not_counted_as_a_contraction():
+    """Only significant pauses are Ts, which is what keeps bases at 3-5.
+
+    With a flat 1% floor and a 3-bar swing, every brief dip qualified and a
+    base a trader would mark with three Ts was published with seven.
+    """
+    import numpy as np
+    import pandas as pd
+
+    # Three real consolidations (~9%, ~6%, ~4%) with small wobbles between.
+    legs = [
+        np.linspace(100, 109, 12), np.linspace(109, 99.2, 10),   # -9.0%
+        np.linspace(99.2, 103, 8), np.linspace(103, 101, 4),     #  -1.9% wobble
+        np.linspace(101, 112, 12), np.linspace(112, 105.3, 10),  # -6.0%
+        np.linspace(105.3, 108, 6), np.linspace(108, 106.5, 4),  #  -1.4% wobble
+        np.linspace(106.5, 115, 12), np.linspace(115, 110.4, 9), # -4.0%
+        np.linspace(110.4, 113, 8),
+    ]
+    close = np.concatenate(legs)
+    idx = pd.date_range("2025-01-01", periods=len(close), freq="B")
+    df = pd.DataFrame({"open": close, "high": close * 1.004, "low": close * 0.996,
+                       "close": close, "volume": np.full(len(close), 1e6)}, index=idx)
+
+    cfg = load_config()
+    res = vcp.detect(df, cfg)
+    depths = [round(c.depth_pct, 1) for c in res.contractions]
+    assert len(depths) <= 4, f"wobbles are being counted as contractions: {depths}"
+    assert all(d >= 3.0 for d in depths), depths

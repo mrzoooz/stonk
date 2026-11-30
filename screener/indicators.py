@@ -183,3 +183,27 @@ def trailing_streak(mask: pd.Series) -> int:
     # Index of the most recent false; everything after it is the streak.
     false_idx = np.flatnonzero(~vals)
     return int(vals.size) if false_idx.size == 0 else int(vals.size - 1 - false_idx[-1])
+
+
+def atr_pct(df: pd.DataFrame, window: int = 14) -> float:
+    """Average true range over the last `window` bars, as a % of price.
+
+    Used to decide what counts as a real consolidation rather than noise. A 2%
+    dip in a stock that ranges 3% a day is nothing; the same dip in a quiet
+    stock is a genuine pause. A fixed percentage floor cannot tell those apart.
+    """
+    if len(df) < window + 1:
+        return float("nan")
+    high = df["high"].to_numpy(dtype=float)
+    low = df["low"].to_numpy(dtype=float)
+    close = df["close"].to_numpy(dtype=float)
+    prev_close = close[:-1]
+    tr = np.maximum(
+        high[1:] - low[1:],
+        np.maximum(np.abs(high[1:] - prev_close), np.abs(low[1:] - prev_close)),
+    )
+    recent = tr[-window:]
+    last = close[-1]
+    if not np.isfinite(last) or last <= 0 or recent.size == 0:
+        return float("nan")
+    return float(np.mean(recent) / last * 100.0)

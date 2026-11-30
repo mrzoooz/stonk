@@ -58,6 +58,14 @@ stage2:
   # Used by the "Early Stage 2" filter in the app; it never rejects anything.
   early_stage2_max_bars: 60
 
+  # The RS Rating is a percentile, so the field it is ranked against decides
+  # what the number means. Ranking across everything put illiquid microcaps -
+  # some turning over under $200k a day - in the top centile, which is both
+  # useless on its own terms and pushes every tradeable stock's rating down.
+  # Only names averaging at least this much a day are ranked.
+  rs_rank_min_dollar_volume: 5000000
+  rs_rank_dollar_volume_days: 21
+
   # RS Rating: the stock's weighted 12-month performance, percentile-ranked
   # against every stock in the universe. 70 is the floor worth looking at,
   # 80-90+ is what a leader looks like. Reported, not yet a hard filter.
@@ -104,7 +112,7 @@ vcp:
   # Swing detection. A swing is confirmed once price reverses this far off an
   # extreme, and swings must be at least min_swing_bars apart.
   zigzag_pct: 3.0
-  min_swing_bars: 3
+  min_swing_bars: 5
 
   # Criterion 3: at least T2, better T3. More consolidations means less supply
   # left and a stronger move out.
@@ -117,6 +125,18 @@ vcp:
   # to mean anything; the preferred level is the three months.
   min_base_bars: 20
   preferred_base_bars: 63
+  # What counts as a consolidation rather than noise. The test is the larger
+  # of an absolute floor and a multiple of the stock's own ATR, because a 2%
+  # dip means nothing in a name that ranges 3% a day and a great deal in a
+  # quiet one.
+  #
+  # Set from the lessons: textbook VCPs show three to five contractions. At a
+  # flat 1% floor with a 3-bar minimum swing, every short wobble qualified and
+  # bases were published with seven or eight Ts - technically every pause in
+  # the price, but not what a trader would mark on the chart.
+  min_contraction_depth_pct: 3.0
+  min_contraction_atr_mult: 1.5
+
   # How many consolidations may make up one base. Bases with more than three
   # Ts are common; this only limits how many are reported, and the tightest
   # (final) one always supplies the pivot. The base's real boundary comes from

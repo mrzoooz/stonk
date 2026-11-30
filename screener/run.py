@@ -294,6 +294,8 @@ def main(argv: list[str] | None = None) -> int:
     # Raw RS scores for every symbol that loads, kept or not: "beats 90% of
     # all stocks" is only true if the ranking really is over all of them.
     rs_raw: dict[str, float] = {}
+    rs_dv_days = int(cfg.get_path("stage2.rs_rank_dollar_volume_days") or 21)
+    rs_min_dv = float(cfg.get_path("stage2.rs_rank_min_dollar_volume") or 0)
     errors = 0
     adjusted_symbols = 0
     for i, meta in enumerate(universe, start=1):
@@ -308,7 +310,13 @@ def main(argv: list[str] | None = None) -> int:
                 df, splits = adjmod.back_adjust(df)
             else:
                 splits = adjmod.detect_splits(df)
-            rs_raw[sym] = ind.rs_score(df["close"])
+            # Ranked only against names that can actually be traded. A field
+            # that includes stocks turning over $100k a day puts spiking
+            # microcaps in the top centile and pushes every real stock's
+            # percentile down - a manual review of the top 45 by RS found 29
+            # of them under $5M a day, several untradeable.
+            if ind.dollar_volume(df, rs_dv_days, "mean") >= rs_min_dv:
+                rs_raw[sym] = ind.rs_score(df["close"])
             if splits:
                 adjusted_symbols += 1
                 log.debug("%s: back-adjusted %d split(s): %s", sym, len(splits),

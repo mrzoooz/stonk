@@ -27,7 +27,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from . import indicators as ind
+
 # Anything shallower than this is noise, not a consolidation.
+# Absolute floor only; the real test is volatility-relative, set per stock in
+# detect() from its ATR. At 1% every three-day wobble counted as a
+# consolidation, so a base that a trader would mark with three or four Ts was
+# published with seven or eight.
 MIN_MEANINGFUL_DEPTH_PCT = 1.0
 # Safety bound only. The walk terminates on its own because each cycle consumes
 # bars and the high index strictly increases, so this exists purely to stop a
@@ -92,6 +98,7 @@ def _walk_cycles(
     end: int,
     min_swing_bars: int,
     min_bars_since_low: int,
+    min_depth_pct: float = MIN_MEANINGFUL_DEPTH_PCT,
 ) -> list[Contraction]:
     """Find each completed consolidation between `start` and `end`.
 
@@ -136,7 +143,7 @@ def _walk_cycles(
         if high_p <= 0:
             continue
         depth = (high_p - low_p) / high_p * 100.0
-        if depth < MIN_MEANINGFUL_DEPTH_PCT:
+        if depth < min_depth_pct:
             continue
 
         seg_vol = vols[high_idx : low_idx + 1]
@@ -238,6 +245,16 @@ def detect(df: pd.DataFrame, cfg: dict) -> VCPResult:
     vols = df["volume"].to_numpy(dtype=float)
     dates = [d.strftime("%Y-%m-%d") for d in df.index]
 
+    # What counts as a consolidation rather than noise, for THIS stock. A 2%
+    # dip in a name that ranges 3% a day is nothing; in a quiet name it is a
+    # real pause. Textbook VCPs show three to five contractions because a
+    # trader only marks the significant ones - a flat percentage floor marks
+    # everything and produces eight.
+    atr = ind.atr_pct(df)
+    floor = float(v.get("min_contraction_depth_pct", MIN_MEANINGFUL_DEPTH_PCT))
+    if np.isfinite(atr):
+        floor = max(floor, atr * float(v.get("min_contraction_atr_mult", 1.5)))
+
     cycles = _walk_cycles(
         highs,
         lows,
@@ -247,6 +264,7 @@ def detect(df: pd.DataFrame, cfg: dict) -> VCPResult:
         end,
         int(v.get("min_swing_bars", 3)),
         int(v.get("min_bars_since_final_low", 3)),
+        floor,
     )
     if not cycles:
         return VCPResult(False, "none", "no completed consolidation in the base window")
