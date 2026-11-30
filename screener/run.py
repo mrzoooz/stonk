@@ -443,6 +443,11 @@ def main(argv: list[str] | None = None) -> int:
         "done in %.1fs - ready=%d watch=%d stage2=%d series=%d errors=%d",
         time.time() - started, len(ready), len(watch), len(stage_only), written, errors,
     )
+    # How many Ts the detected bases actually have. Logged because it is the
+    # quickest check that the consolidation threshold is set sensibly: the
+    # reference bases carry three to five, and a distribution piling up at
+    # seven or eight means wobbles are being counted as contractions.
+    log.info("contractions per base: %s", payload["contraction_counts"])
     return 0
 
 
