@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-09T08:27:43+00:00",
-  "as_of": "2026-12-08",
+  "generated_at": "2026-12-10T02:14:34+00:00",
+  "as_of": "2026-12-09",
   "counts": {
     "ready": 0,
     "watch": 41,
@@ -12,14 +12,14 @@
     "final contraction outside the tight range": 40,
     "risk above ceiling": 40,
     "reward:risk below minimum": 34,
-    "no volume dry-up": 31,
-    "pivot already broken (missed entry)": 17,
-    "too few contractions": 14
+    "no volume dry-up": 32,
+    "pivot already broken (missed entry)": 18,
+    "too few contractions": 16
   },
   "contraction_counts": {
-    "1": 14,
+    "1": 16,
     "2": 15,
-    "3": 12
+    "3": 10
   },
-  "elapsed_sec": 2229.6
+  "elapsed_sec": 2147.8
 }
