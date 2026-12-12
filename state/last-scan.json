@@ -1,25 +1,25 @@
 {
-  "generated_at": "2026-12-11T12:48:45+00:00",
-  "as_of": "2026-12-10",
+  "generated_at": "2026-12-12T04:57:36+00:00",
+  "as_of": "2026-12-11",
   "counts": {
     "ready": 0,
-    "watch": 34,
-    "stage2": 9,
+    "watch": 32,
+    "stage2": 11,
     "errors": 0,
-    "price_steps_flagged": 29
+    "price_steps_flagged": 30
   },
   "watch_reasons": {
-    "final contraction outside the tight range": 33,
-    "risk above ceiling": 33,
+    "final contraction outside the tight range": 31,
+    "risk above ceiling": 31,
     "reward:risk below minimum": 27,
     "no volume dry-up": 25,
-    "pivot already broken (missed entry)": 21,
-    "too few contractions": 13
+    "pivot already broken (missed entry)": 19,
+    "too few contractions": 12
   },
   "contraction_counts": {
-    "1": 13,
-    "2": 15,
-    "3": 6
+    "1": 12,
+    "2": 16,
+    "3": 4
   },
-  "elapsed_sec": 2106.3
+  "elapsed_sec": 2011.9
 }
