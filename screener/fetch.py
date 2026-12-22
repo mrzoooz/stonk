@@ -235,6 +235,48 @@ class PriceStore:
 # --------------------------------------------------------------------------
 # Orchestration
 # --------------------------------------------------------------------------
+class _Throttle:
+    """Shared pacing for one provider, so a 429 slows every worker down.
+
+    Nasdaq began refusing requests once the intraday quotes job was added on
+    top of the nightly scan. The fix is to ask for less, adaptively, rather
+    than to abandon the fast source the moment it pushes back.
+    """
+
+    def __init__(self, cooldown: float = 45.0, give_up_after: int = 8) -> None:
+        self._lock = threading.Lock()
+        self._delay: dict[str, float] = {}
+        self._strikes: dict[str, int] = {}
+        self._cooldown = cooldown
+        self._give_up_after = give_up_after
+
+    def wait(self, name: str) -> None:
+        with self._lock:
+            delay = self._delay.get(name, 0.0)
+        if delay:
+            time.sleep(delay)
+
+    def ok(self, name: str) -> None:
+        """A success decays the pacing back toward full speed."""
+        with self._lock:
+            if self._delay.get(name):
+                self._delay[name] = max(0.0, self._delay[name] * 0.9 - 0.01)
+
+    def rate_limited(self, name: str) -> bool:
+        """Record a refusal. True means the provider has earned a disable."""
+        with self._lock:
+            self._strikes[name] = self._strikes.get(name, 0) + 1
+            self._delay[name] = min(max(self._delay.get(name, 0.0) * 2, 0.5), 5.0)
+            strikes = self._strikes[name]
+            cooldown = self._cooldown
+        if strikes >= self._give_up_after:
+            log.warning("%s refused %d times - falling back", name, strikes)
+            return True
+        log.info("%s rate-limited (%d), pausing %.0fs", name, strikes, cooldown)
+        time.sleep(cooldown)
+        return False
+
+
 def _fetch_one(
     symbol: str,
     start: date,
@@ -243,6 +285,7 @@ def _fetch_one(
     timeout: int,
     retries: int,
     session: requests.Session,
+    throttle: "_Throttle | None" = None,
 ) -> tuple[str, pd.DataFrame, str]:
     last_err = "no provider"
     for name in providers:
@@ -251,15 +294,26 @@ def _fetch_one(
         fn = PROVIDERS[name]
         for attempt in range(retries):
             try:
+                if throttle is not None:
+                    throttle.wait(name)
                 frame = fn(session, symbol, start, timeout)
                 if not frame.empty:
+                    if throttle is not None:
+                        throttle.ok(name)
                     return symbol, frame, "ok"
                 last_err = f"{name}: empty"
                 break
             except RateLimited as exc:
-                disabled.add(name)
+                # A 429 is "slow down", not "go away". Disabling the provider
+                # on the first one sent the remaining five thousand symbols to
+                # the slow fallback and turned a 35-minute scan into a
+                # 5.5-hour timeout. Back off and keep using it; only give up
+                # after it has refused repeatedly.
                 last_err = f"{name}: {exc}"
-                break
+                if throttle is None or throttle.rate_limited(name):
+                    disabled.add(name)
+                    break
+                continue
             except Exception as exc:  # noqa: BLE001 - retry then fall to next provider
                 last_err = f"{name}: {type(exc).__name__}"
                 time.sleep(min(2 ** attempt * 0.5, 8))
@@ -303,12 +357,17 @@ def update_prices(
             jobs.append((sym, full_start))
 
     disabled: set[str] = set()
+    throttle = _Throttle(
+        cooldown=float(dcfg.get("rate_limit_cooldown_s", 45)),
+        give_up_after=int(dcfg.get("rate_limit_give_up_after", 8)),
+    )
     stats = {"ok": 0, "empty": 0, "total": len(jobs)}
     session = requests.Session()
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
-            pool.submit(_fetch_one, sym, start, providers, disabled, timeout, retries, session): sym
+            pool.submit(_fetch_one, sym, start, providers, disabled, timeout,
+                        retries, session, throttle): sym
             for sym, start in jobs
         }
         for i, fut in enumerate(as_completed(futures), start=1):

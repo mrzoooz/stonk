@@ -39,7 +39,15 @@ data:
   # Keyless sources that work from CI. Stooq serves a JavaScript browser
   # challenge and Yahoo blocks datacenter IP ranges, so neither is usable.
   providers: [nasdaq, stockanalysis]   # tried in order, per symbol
-  max_workers: 6
+  max_workers: 4
+
+  # A 429 means "slow down", not "stop asking". Disabling the fast provider on
+  # the first refusal pushed every remaining symbol onto the slow fallback and
+  # turned a 35-minute scan into a 5.5-hour timeout four nights running. Pause
+  # this long instead, pace subsequent requests, and only fall back after the
+  # provider has refused this many times.
+  rate_limit_cooldown_s: 45
+  rate_limit_give_up_after: 8
   request_timeout: 20
   retries: 3
 
