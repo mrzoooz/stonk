@@ -4,6 +4,12 @@ name: Probe data sources
 # runner, so provider choice is based on evidence.
 on:
   workflow_dispatch:
+    inputs:
+      full:
+        description: "Also run the older, slower source comparisons"
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   probe:
@@ -14,9 +20,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install requests
+      - run: pip install -r requirements.txt
+      - run: python tools/probe_live.py
+        env:
+          PYTHONPATH: .
       - run: python tools/probe_sources.py
+        if: inputs.full
       - run: python tools/probe_candidates.py
-        if: always()
+        if: inputs.full
       - run: python tools/probe_splits.py
-        if: always()
+        if: inputs.full
