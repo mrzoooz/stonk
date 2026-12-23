@@ -18,7 +18,7 @@ HEADERS = {"User-Agent": UA, "Accept": "application/json"}
 SYMBOLS = ["AAPL", "MSFT", "F", "GSAT", "KMX", "NTRA", "STT", "BRK.B"]
 
 
-def hit(url: str, timeout: int = 15):
+def hit(url: str, timeout: int = 6):
     started = time.time()
     try:
         r = requests.get(url, headers=HEADERS, timeout=timeout)
@@ -34,7 +34,6 @@ def main() -> int:
         "nasdaq quote": "https://api.nasdaq.com/api/quote/{u}/info?assetclass=stocks",
         "sa history": "https://stockanalysis.com/api/symbol/s/{l}/history",
         "sa quote": "https://stockanalysis.com/api/quotes/s/{l}",
-        "sa quote v2": "https://stockanalysis.com/api/symbol/s/{l}/quote",
     }
     for name, url in templates.items():
         print(f"=== {name}", flush=True)
@@ -43,15 +42,25 @@ def main() -> int:
             for sym, (status, secs, body) in zip(SYMBOLS, pool.map(hit, jobs)):
                 print(f"  {sym:6} {status!s:16} {secs:5.1f}s  {body[:110]!r}", flush=True)
 
-    _, _, body = hit(templates["sa history"].format(l="aapl"))
-    try:
-        node = json.loads(body)["data"]
-        rows = node["data"] if isinstance(node, dict) else node
-        print("sa history rows", len(rows), "first", rows[0], "last", rows[-1])
-    except Exception as exc:  # noqa: BLE001
-        print("sa history unreadable", exc)
-    for name in ("sa quote", "sa quote v2"):
-        print(name, "full:", hit(templates[name].format(l="aapl"))[2][:900])
+    base = "https://stockanalysis.com/api"
+    for label, url in {
+        "spy as stock": f"{base}/symbol/s/spy/history",
+        "spy as etf": f"{base}/symbol/e/spy/history",
+        "spy etf quote": f"{base}/quotes/e/spy",
+        "range=2Y": f"{base}/symbol/s/aapl/history?range=2Y",
+        "range=5Y": f"{base}/symbol/s/aapl/history?range=5Y",
+        "range=5Y&period=Daily": f"{base}/symbol/s/aapl/history?range=5Y&period=Daily",
+        "etf range=5Y": f"{base}/symbol/e/spy/history?range=5Y&period=Daily",
+    }.items():
+        status, secs, body = hit(url)
+        try:
+            node = json.loads(body)["data"]
+            rows = node["data"] if isinstance(node, dict) and "data" in node else node
+            detail = (f"{len(rows)} rows {rows[-1]['t']}..{rows[0]['t']} close0={rows[0]['c']}"
+                      if isinstance(rows, list) else str(rows)[:160])
+        except Exception:  # noqa: BLE001
+            detail = body[:160]
+        print(f"{label:24} {status} {secs:.1f}s  {detail}", flush=True)
     return 0
 
 
