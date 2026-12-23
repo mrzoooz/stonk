@@ -13,6 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
@@ -38,6 +39,9 @@ CREATE TABLE IF NOT EXISTS meta (
     status     TEXT
 );
 """
+
+
+NEW_YORK = ZoneInfo("America/New_York")
 
 
 class RateLimited(Exception):
@@ -126,10 +130,22 @@ def _nasdaq_frame(rows: list[dict]) -> pd.DataFrame:
 def fetch_stockanalysis(
     session: requests.Session, symbol: str, start: date, timeout: int
 ) -> pd.DataFrame:
-    """Fallback source. Its default window is about six months, which is not
-    enough to seed a 200-day average but is ample for a nightly top-up."""
-    url = f"https://stockanalysis.com/api/symbol/s/{symbol.lower()}/history"
-    resp = session.get(url, timeout=timeout, headers={"User-Agent": UA, "Accept": "application/json"})
+    """Daily bars from stockanalysis.com.
+
+    The default window is about six months, plenty for a nightly top-up but
+    short of a 200-day average, so a backfill asks for the longer range.
+    Stocks and ETFs live under different paths and the wrong one is a 404,
+    which matters because SPY, the benchmark, is an ETF.
+    """
+    deep = (date.today() - start).days > 150
+    query = "?range=5Y&period=Daily" if deep else ""
+    for kind in ("s", "e"):
+        url = f"https://stockanalysis.com/api/symbol/{kind}/{symbol.lower()}/history{query}"
+        resp = session.get(
+            url, timeout=timeout, headers={"User-Agent": UA, "Accept": "application/json"}
+        )
+        if resp.status_code != 404:
+            break
     if resp.status_code == 404:
         return pd.DataFrame()
     if resp.status_code in (429, 403):
@@ -139,6 +155,8 @@ def fetch_stockanalysis(
     rows = node.get("data") if isinstance(node, dict) else node
     if not isinstance(rows, list):
         return pd.DataFrame()
+    if deep:
+        rows = [r for r in rows if str(r.get("t", "")) >= start.isoformat()]
     recs = []
     for row in rows:
         try:
@@ -158,6 +176,20 @@ def fetch_stockanalysis(
         return pd.DataFrame()
     frame = pd.DataFrame(recs)
     return frame.sort_values("date").reset_index(drop=True)
+
+
+def drop_unfinished_session(frame: pd.DataFrame, now: datetime | None = None) -> pd.DataFrame:
+    """Remove today's bar while the US session is still running.
+
+    GitHub starts scheduled scans hours late, so one can land mid-session, and
+    a half-day bar has half a day's volume: it would read as a volume dry-up.
+    """
+    if frame.empty:
+        return frame
+    now = (now or datetime.now(timezone.utc)).astimezone(NEW_YORK)
+    if (now.hour, now.minute) >= (16, 15):
+        return frame
+    return frame[frame["date"] < now.date().isoformat()].reset_index(drop=True)
 
 
 PROVIDERS = {"nasdaq": fetch_nasdaq, "stockanalysis": fetch_stockanalysis}
@@ -235,88 +267,87 @@ class PriceStore:
 # --------------------------------------------------------------------------
 # Orchestration
 # --------------------------------------------------------------------------
-class _Throttle:
-    """Shared pacing for one provider, so a 429 slows every worker down.
+class _Breaker:
+    """Stops asking a provider that has stopped answering.
 
-    Nasdaq began refusing requests once the intraday quotes job was added on
-    top of the nightly scan. The fix is to ask for less, adaptively, rather
-    than to abandon the fast source the moment it pushes back.
+    In December 2026 Nasdaq began accepting connections from GitHub's runners
+    and never replying. Every symbol waited out three timeouts before falling
+    through to the next source - about a minute each, five thousand times -
+    and scans hit the job limit. Nothing was refused, so handling 429s could
+    not have helped: a hang has to count as a failure too.
+
+    A run of failures pauses the provider once, in case it is a blip, and
+    then retires it for the rest of the run. Any success clears the count.
     """
 
-    def __init__(self, cooldown: float = 45.0, give_up_after: int = 8) -> None:
+    def __init__(self, limit: int = 8, cooldown: float = 30.0, trips: int = 2) -> None:
         self._lock = threading.Lock()
-        self._delay: dict[str, float] = {}
-        self._strikes: dict[str, int] = {}
-        self._cooldown = cooldown
-        self._give_up_after = give_up_after
+        self._limit, self._cooldown, self._trips = limit, cooldown, trips
+        self._streak: dict[str, int] = {}
+        self._tripped: dict[str, int] = {}
+        self._resume: dict[str, float] = {}
 
-    def wait(self, name: str) -> None:
+    def retired(self) -> list[str]:
         with self._lock:
-            delay = self._delay.get(name, 0.0)
-        if delay:
-            time.sleep(delay)
+            return sorted(n for n, t in self._tripped.items() if t >= self._trips)
+
+    def allows(self, name: str) -> bool:
+        """Wait out any pause, then say whether the provider is still in use."""
+        while True:
+            with self._lock:
+                if self._tripped.get(name, 0) >= self._trips:
+                    return False
+                pause = self._resume.get(name, 0.0) - time.monotonic()
+            if pause <= 0:
+                return True
+            time.sleep(pause)
 
     def ok(self, name: str) -> None:
-        """A success decays the pacing back toward full speed."""
         with self._lock:
-            if self._delay.get(name):
-                self._delay[name] = max(0.0, self._delay[name] * 0.9 - 0.01)
+            self._streak[name] = 0
 
-    def rate_limited(self, name: str) -> bool:
-        """Record a refusal. True means the provider has earned a disable."""
+    def failed(self, name: str, why: str) -> None:
         with self._lock:
-            self._strikes[name] = self._strikes.get(name, 0) + 1
-            self._delay[name] = min(max(self._delay.get(name, 0.0) * 2, 0.5), 5.0)
-            strikes = self._strikes[name]
-            cooldown = self._cooldown
-        if strikes >= self._give_up_after:
-            log.warning("%s refused %d times - falling back", name, strikes)
-            return True
-        log.info("%s rate-limited (%d), pausing %.0fs", name, strikes, cooldown)
-        time.sleep(cooldown)
-        return False
+            self._streak[name] = self._streak.get(name, 0) + 1
+            if self._streak[name] < self._limit:
+                return
+            self._streak[name] = 0
+            self._tripped[name] = self._tripped.get(name, 0) + 1
+            self._resume[name] = time.monotonic() + self._cooldown
+            last = self._tripped[name] >= self._trips
+        log.warning("%s failed %d times running (%s) - %s", name, self._limit, why,
+                    "not using it again this run" if last else f"pausing {self._cooldown:.0f}s")
 
 
 def _fetch_one(
     symbol: str,
     start: date,
     providers: list[str],
-    disabled: set[str],
+    breaker: _Breaker,
     timeout: int,
     retries: int,
     session: requests.Session,
-    throttle: "_Throttle | None" = None,
 ) -> tuple[str, pd.DataFrame, str]:
     last_err = "no provider"
     for name in providers:
-        if name in disabled:
-            continue
         fn = PROVIDERS[name]
         for attempt in range(retries):
-            try:
-                if throttle is not None:
-                    throttle.wait(name)
-                frame = fn(session, symbol, start, timeout)
-                if not frame.empty:
-                    if throttle is not None:
-                        throttle.ok(name)
-                    return symbol, frame, "ok"
-                last_err = f"{name}: empty"
+            if not breaker.allows(name):
                 break
-            except RateLimited as exc:
-                # A 429 is "slow down", not "go away". Disabling the provider
-                # on the first one sent the remaining five thousand symbols to
-                # the slow fallback and turned a 35-minute scan into a
-                # 5.5-hour timeout. Back off and keep using it; only give up
-                # after it has refused repeatedly.
-                last_err = f"{name}: {exc}"
-                if throttle is None or throttle.rate_limited(name):
-                    disabled.add(name)
-                    break
-                continue
+            try:
+                frame = fn(session, symbol, start, timeout)
             except Exception as exc:  # noqa: BLE001 - retry then fall to next provider
-                last_err = f"{name}: {type(exc).__name__}"
+                last_err = f"{name}: {exc if isinstance(exc, RateLimited) else type(exc).__name__}"
+                breaker.failed(name, last_err)
                 time.sleep(min(2 ** attempt * 0.5, 8))
+                continue
+            # It answered. An unknown symbol is not the provider's failure.
+            breaker.ok(name)
+            frame = drop_unfinished_session(frame)
+            if not frame.empty:
+                return symbol, frame, "ok"
+            last_err = f"{name}: empty"
+            break
     return symbol, pd.DataFrame(), last_err
 
 
@@ -330,7 +361,7 @@ def update_prices(
     """Bring every symbol in `symbols` up to date in the store."""
     dcfg = cfg.get("data", {})
     history_days = int(dcfg.get("history_days", 800))
-    providers = [p for p in dcfg.get("providers", ["nasdaq", "stockanalysis"]) if p in PROVIDERS]
+    providers = [p for p in dcfg.get("providers", ["stockanalysis", "nasdaq"]) if p in PROVIDERS]
     workers = int(dcfg.get("max_workers", 8))
     timeout = int(dcfg.get("request_timeout", 20))
     retries = int(dcfg.get("retries", 3))
@@ -356,18 +387,17 @@ def update_prices(
         else:
             jobs.append((sym, full_start))
 
-    disabled: set[str] = set()
-    throttle = _Throttle(
-        cooldown=float(dcfg.get("rate_limit_cooldown_s", 45)),
-        give_up_after=int(dcfg.get("rate_limit_give_up_after", 8)),
+    breaker = _Breaker(
+        limit=int(dcfg.get("provider_failure_limit", 8)),
+        cooldown=float(dcfg.get("provider_cooldown_s", 30)),
     )
     stats = {"ok": 0, "empty": 0, "total": len(jobs)}
     session = requests.Session()
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
-            pool.submit(_fetch_one, sym, start, providers, disabled, timeout,
-                        retries, session, throttle): sym
+            pool.submit(_fetch_one, sym, start, providers, breaker, timeout,
+                        retries, session): sym
             for sym, start in jobs
         }
         for i, fut in enumerate(as_completed(futures), start=1):
@@ -376,9 +406,9 @@ def update_prices(
             stats["ok" if status == "ok" else "empty"] += 1
             if progress_every and i % progress_every == 0:
                 log.info(
-                    "fetched %d/%d (ok=%d empty=%d, disabled=%s)",
-                    i, stats["total"], stats["ok"], stats["empty"], sorted(disabled) or "-",
+                    "fetched %d/%d (ok=%d empty=%d, retired=%s)",
+                    i, stats["total"], stats["ok"], stats["empty"], breaker.retired() or "-",
                 )
-    if disabled:
-        log.warning("providers disabled during this run: %s", sorted(disabled))
+    if breaker.retired():
+        log.warning("providers retired during this run: %s", breaker.retired())
     return stats

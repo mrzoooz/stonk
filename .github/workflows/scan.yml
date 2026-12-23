@@ -48,7 +48,7 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -111,10 +111,11 @@ jobs:
           git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
-      # Lets the deploy-only workflow republish the latest results without
-      # re-running a scan.
+      # Read by the quotes and deploy workflows. Only a finished scan may write
+      # it: this ran on timed-out scans too, and their empty output became the
+      # newest copy, so every quotes run after one failed with nothing to read.
       - name: Cache scan output
-        if: always() && github.event.inputs.dry_run != 'true'
+        if: success() && github.event.inputs.dry_run != 'true'
         uses: actions/cache/save@v4
         with:
           path: docs/data

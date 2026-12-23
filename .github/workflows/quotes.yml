@@ -1,18 +1,22 @@
 name: Intraday quotes
 
-# Every 15 minutes, not 5. At 5 this job alone asked Nasdaq for ~60 quotes
-# twelve times an hour on top of the nightly scan's 5,600 symbols, and in
-# December Nasdaq started refusing both. Scheduled runs are delayed under load
-# anyway, so treat this as "about every 15-30 minutes during market hours". 13:30-20:00 UTC covers the US
-# session while the east coast is on daylight time.
+# Refreshes hourly from the open to the close.
+#
+# The hourly part is a loop inside one job, not the cron. GitHub starts
+# scheduled runs hours late and drops most of them: asked for one every 5 or
+# 15 minutes, it delivered one or two a day. So two starts are requested, the
+# first early enough to arrive around the open, and whichever is running keeps
+# itself going. A job may last six hours and a session is six and a half, so
+# the second queues behind the first and covers the rest of the day.
 on:
   schedule:
-    - cron: "*/15 13-20 * * 1-5"
+    - cron: "17 12 * * 1-5"
+    - cron: "17 15 * * 1-5"
   workflow_dispatch:
 
 concurrency:
-  group: quotes
-  cancel-in-progress: true
+  group: quotes-${{ github.event_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -20,6 +24,7 @@ permissions:
 jobs:
   quotes:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
@@ -39,29 +44,46 @@ jobs:
           key: scan-output-
           restore-keys: scan-output-
 
+      # Published to a standalone branch that is force-replaced each time, so
+      # refreshes add no history here and cannot race the scan's own commit.
+      # A manual run refreshes once and stops.
       - name: Refresh quotes
-        run: python tools/refresh_quotes.py
         env:
           PYTHONPATH: .
-
-      # Published to a standalone branch that is force-replaced each run, not
-      # to this one. Two reasons: a 5-minute commit would add ~80 commits a
-      # day to the branch history, and it would race the nightly scan's own
-      # commit. The branch holds exactly one file and one commit.
-      - name: Publish quotes
-        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ONCE: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
-          test -s state/quotes.json || { echo "no quotes written"; exit 1; }
-          work=$(mktemp -d)
-          cp state/quotes.json "$work/quotes.json"
-          cd "$work"
-          git init -q
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add quotes.json
-          git commit -qm "Quotes $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          git push -q --force \
-            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" \
-            HEAD:refs/heads/quotes-feed
-          echo "published to quotes-feed"
+          publish() {
+            [ -s state/quotes.json ] || { echo "nothing new to publish"; return 0; }
+            work=$(mktemp -d)
+            mv state/quotes.json "$work/quotes.json"
+            git -C "$work" init -q
+            git -C "$work" config user.name  "github-actions[bot]"
+            git -C "$work" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C "$work" add quotes.json
+            git -C "$work" commit -qm "Quotes $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git -C "$work" push -q --force \
+              "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" \
+              HEAD:refs/heads/quotes-feed
+            echo "published to quotes-feed"
+          }
+          deadline=$(( $(date +%s) + 330 * 60 ))
+
+          if [ "$ONCE" != true ] && [ "$(TZ=America/New_York date +%H%M)" -lt 0935 ]; then
+            wait=$(python tools/refresh_quotes.py --next-wait)
+            # A start delayed into the small hours cannot wait that long;
+            # today's own start will cover the session.
+            [ $(( $(date +%s) + wait )) -gt "$deadline" ] && { echo "too early to wait"; exit 0; }
+            echo "market opens in $((wait / 60)) min"
+            sleep "$wait"
+          fi
+          while true; do
+            # One bad refresh is not worth failing the day over: the next one
+            # is an hour away and the app says how old its prices are.
+            { python tools/refresh_quotes.py && publish; } || echo "::warning::refresh failed, will retry"
+            [ "$ONCE" = true ] && break
+            wait=$(python tools/refresh_quotes.py --next-wait)
+            [ "$wait" -eq 0 ] && { echo "session over"; break; }
+            [ $(( $(date +%s) + wait )) -gt "$deadline" ] && { echo "handing over"; break; }
+            sleep "$wait"
+          done

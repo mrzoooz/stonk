@@ -271,6 +271,13 @@ def main(argv: list[str] | None = None) -> int:
             sorted({*symbols, benchmark}), store, cfg, force_full=args.force_full
         )
         log.info("fetch: %s", stats)
+        # With every source down the cache still holds yesterday's prices, and
+        # scanning those would republish old results stamped as new.
+        if stats["ok"] < stats["total"] / 2:
+            log.error("only %d of %d symbols updated - keeping the last good results",
+                      stats["ok"], stats["total"])
+            store.close()
+            return 1
         store.prune(int(cfg.get("data", {}).get("history_days", 800)) + 60)
 
     adjust_splits = bool(cfg.get("data", {}).get("adjust_splits", False))

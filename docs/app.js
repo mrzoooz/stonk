@@ -9,9 +9,11 @@
   var CHART_KEY = 'vcp.chart';
   var MISSED_KEY = 'vcp.hideMissed';
   var EARLY_KEY = 'vcp.earlyOnly';
-  // The intraday feed is refreshed by a workflow on roughly a 5-minute cycle;
+  // The intraday feed is refreshed by a workflow about once an hour;
   // polling it faster than that only burns battery.
-  var QUOTE_POLL_MS = 150000;
+  var QUOTE_POLL_MS = 600000;
+  // Past this a price is history, not a quote, and the close is shown instead.
+  var QUOTE_MAX_AGE_MS = 24 * 3600 * 1000;
 
   var state = {
     data: null,
@@ -569,9 +571,14 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d || !d.quotes) return;
-        state.quotes = d.quotes;
-        state.quotesAt = d.generated_at || null;
+        // A feed that stopped updating must not cover a newer close.
+        var stale = Date.now() - new Date(d.generated_at).getTime() > QUOTE_MAX_AGE_MS ||
+          (d.session && state.data.as_of && d.session < state.data.as_of) ||
+          !Object.keys(d.quotes).length;
+        state.quotes = stale ? null : d.quotes;
+        state.quotesAt = stale ? null : d.generated_at;
         render();
+        renderStatus();
         // Re-open the sheet in place so its header price updates too. Cheap,
         // and it keeps one code path for rendering the detail view.
         if (state.current && !el.detail.hidden) openDetail(state.current.symbol);
@@ -590,7 +597,15 @@
     if (!state.quotesAt) return null;
     var mins = Math.round((Date.now() - new Date(state.quotesAt).getTime()) / 60000);
     if (!isFinite(mins) || mins < 0) return null;
-    return mins < 1 ? 'just now' : mins + ' min ago';
+    if (mins < 1) return 'just now';
+    return mins < 90 ? mins + ' min ago' : Math.round(mins / 60) + 'h ago';
+  }
+
+  function renderStatus() {
+    var d = state.data, age = quoteAge();
+    el.status.textContent = 'Data through ' + (d.as_of || '?') + ' · ' +
+      d.universe_size.toLocaleString() + ' symbols scanned' +
+      (age ? ' · prices ' + age : '');
   }
 
   function setCollapsed(on) {
@@ -875,14 +890,10 @@
         state.data = data;
         updateCounts();
         render();
-        var as = data.as_of || '?';
-        var age = quoteAge();
-        el.status.textContent = 'Data through ' + as + ' · ' +
-          data.universe_size.toLocaleString() + ' symbols scanned' +
-          (age ? ' · prices ' + age : '');
+        renderStatus();
         el['foot-note'].textContent = 'Scan ran ' + (data.generated_at || '').replace('T', ' ').replace('+00:00', ' UTC') +
           '. The pattern - base, pivot, stop, targets - comes from completed daily bars and is ' +
-          'fixed until tonight. Prices refresh during market hours on about a five-minute cycle ' +
+          'fixed until tonight. Prices refresh about hourly during market hours ' +
           'and may be delayed at source, so treat them as roughly current, not live. ' +
           'Not investment advice.';
         loadQuotes();

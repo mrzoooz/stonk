@@ -3,6 +3,8 @@
 Payload shapes here are copied from what the sources actually returned from a
 CI runner, so the parsers are checked against reality rather than a guess.
 """
+from datetime import date, datetime, timedelta, timezone
+
 import pandas as pd
 import pytest
 
@@ -93,7 +95,7 @@ def test_nasdaq_404_is_an_empty_frame_not_an_error():
     assert fetch.fetch_nasdaq(session, "NOPE", pd.Timestamp("2026-08-01").date(), 10).empty
 
 
-def test_nasdaq_429_raises_rate_limited_so_the_provider_is_disabled():
+def test_nasdaq_429_raises_rate_limited():
     session = FakeSession([FakeResponse(status=429)])
     with pytest.raises(fetch.RateLimited):
         fetch.fetch_nasdaq(session, "AAPL", pd.Timestamp("2026-08-01").date(), 10)
@@ -126,3 +128,79 @@ def test_clean_number_rejects_placeholders():
     for bad in ("N/A", "--", "", None):
         with pytest.raises(ValueError):
             fetch._clean_number(bad)
+
+
+def test_stockanalysis_finds_an_etf_after_a_stock_404():
+    """SPY is only under /e/. Missing it left the benchmark frozen."""
+    session = FakeSession([FakeResponse(status=404), FakeResponse({"data": {"data": SA_ROWS}})])
+    frame = fetch.fetch_stockanalysis(session, "SPY", date.today() - timedelta(days=20), 10)
+    assert len(frame) == 2
+    assert "/symbol/s/spy/" in session.urls[0] and "/symbol/e/spy/" in session.urls[1]
+
+
+def test_stockanalysis_asks_for_the_long_range_only_when_backfilling():
+    for days, deep in ((20, False), (800, True)):
+        session = FakeSession([FakeResponse({"data": {"data": SA_ROWS}})])
+        fetch.fetch_stockanalysis(session, "AAPL", date.today() - timedelta(days=days), 10)
+        assert ("range=5Y" in session.urls[0]) is deep
+
+
+def _bars(*dates):
+    return pd.DataFrame({"date": list(dates), "open": 1.0, "high": 1.0, "low": 1.0,
+                         "close": 1.0, "volume": 1.0})
+
+
+def test_todays_bar_is_dropped_only_while_the_session_is_running():
+    frame = _bars("2026-12-21", "2026-12-22")
+    midday = datetime(2026, 12, 22, 18, 0, tzinfo=timezone.utc)      # 13:00 ET
+    evening = datetime(2026, 12, 23, 4, 0, tzinfo=timezone.utc)      # 23:00 ET on the 22nd
+    assert fetch.drop_unfinished_session(frame, midday)["date"].tolist() == ["2026-12-21"]
+    assert len(fetch.drop_unfinished_session(frame, evening)) == 2
+
+
+def _run_update(monkeypatch, tmp_path, primary, backup, n=200):
+    monkeypatch.setattr(fetch, "PROVIDERS", {"a": primary, "b": backup})
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None if s >= 0.5 else REAL_SLEEP(s))
+    store = fetch.PriceStore(tmp_path / "p.sqlite")
+    cfg = {"data": {"providers": ["a", "b"], "max_workers": 4, "retries": 3,
+                    "provider_failure_limit": 8, "provider_cooldown_s": 0}}
+    stats = fetch.update_prices([f"S{i}" for i in range(n)], store, cfg)
+    store.close()
+    return stats
+
+
+REAL_SLEEP = fetch.time.sleep
+
+
+def test_a_source_that_hangs_is_retired_instead_of_waited_on(monkeypatch, tmp_path):
+    """December 2026: every request timed out, three times, for every symbol."""
+    calls = []
+
+    def hangs(*_):
+        calls.append(1)
+        raise TimeoutError
+
+    stats = _run_update(monkeypatch, tmp_path, hangs, lambda *_: _bars("2026-01-02"))
+    assert stats["ok"] == 200, "the backup still serves every symbol"
+    assert len(calls) < 25, f"{len(calls)} requests wasted on a dead source"
+
+
+def test_scattered_failures_do_not_retire_a_working_source(monkeypatch, tmp_path):
+    calls, backup = [], []
+
+    def flaky(*_):
+        calls.append(1)
+        if len(calls) % 5 == 0:
+            raise TimeoutError
+        return _bars("2026-01-02")
+
+    stats = _run_update(monkeypatch, tmp_path, flaky, lambda *_: backup.append(1) or _bars("2026-01-02"))
+    assert stats["ok"] == 200 and not backup
+
+
+def test_every_source_down_ends_quickly_and_says_so(monkeypatch, tmp_path):
+    def down(*_):
+        raise TimeoutError
+
+    stats = _run_update(monkeypatch, tmp_path, down, down)
+    assert stats["ok"] == 0 and stats["empty"] == 200

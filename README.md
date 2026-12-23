@@ -278,8 +278,10 @@ tests/           synthetic-pattern tests for every engine
 
 ## Data sources
 
-Daily bars come from **Nasdaq's public quote API** (`api.nasdaq.com`), with
-**stockanalysis.com** as a fallback. The universe comes from the NASDAQ Trader
+Daily bars and intraday quotes come from **stockanalysis.com**, with
+**Nasdaq's public quote API** (`api.nasdaq.com`) as the backup for daily bars.
+Nasdaq was the primary until 2026-12-17, when it began accepting connections
+from GitHub's runners and never replying. The universe comes from the NASDAQ Trader
 symbol directory, with the SEC ticker file as backup. All free, none requiring
 an API key or an account.
 
@@ -314,14 +316,14 @@ and reported on the row as `price_steps`, and nothing is rewritten.
 `tools/audit_data.py` lists what was found - on a recent run, 25 of ~6,000
 symbols carried split-shaped steps, of which 7 met the stricter bar.
 
-The real fix is a source that is already adjusted. stockanalysis.com serves
-five years with `range=5Y` (an earlier note here wrongly said six months, which
-was only its default window), and its close appears to be split-adjusted.
-Moving the primary source there would remove this problem rather than manage
-it, once it has been shown to hold up across the full universe.
+stockanalysis.com's close appears to be split-adjusted, and it is now the
+primary source, but a nightly top-up only rewrites the last six months. Bars
+older than that keep whatever scale they were first stored at until a scan is
+run with `force_full`.
 
-If a source starts rate-limiting mid-run the fetcher disables it and continues
-on the other. Re-run the **Probe data sources** workflow if a source ever
+A source that fails eight times running, hangs included, is paused and then
+retired for the rest of the scan. If most symbols cannot be updated from any
+source the scan stops and the last good results stay up. Re-run the **Probe data sources** workflow if a source ever
 appears to break; it prints exactly what each one returns.
 
 ---
