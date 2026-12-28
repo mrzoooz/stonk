@@ -95,22 +95,31 @@
   /**
    * @param canvas  target canvas element
    * @param series  {d,o,h,l,c,v,ma50,ma150,ma200} arrays, oldest first
-   * @param opts    {bars, pivot, support, contractions}
+   * @param opts    {bars, pivot, support, contractions}, and when interactive:
+   *                view   {from, count} in bars, fractional while dragging
+   *                ease   object remembering the price scale between frames
+   *                cursor {i, y} bar index and height to read off
+   * @return geometry of what was drawn, and whether the scale has settled
    */
   function draw(canvas, series, opts) {
     opts = opts || {};
     var dpr = Math.min(global.devicePixelRatio || 1, 2);
     var cssW = canvas.clientWidth || 320;
     var cssH = canvas.clientHeight || 300;
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
+    var pxW = Math.round(cssW * dpr), pxH = Math.round(cssH * dpr);
+    // Reassigning the size reallocates the bitmap, too slow for every frame.
+    if (canvas.width !== pxW || canvas.height !== pxH) { canvas.width = pxW; canvas.height = pxH; }
     var ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
     var total = series.c.length;
-    var n = Math.min(opts.bars || total, total);
-    var from = total - n;
+    var count = Math.min(opts.view ? opts.view.count : (opts.bars || total), total);
+    var start = opts.view ? opts.view.from : total - count;
+    // Whole bars touching the window; `shift` is how far the first is cut off.
+    var from = Math.max(0, Math.floor(start + 1e-6));
+    var end = Math.min(total, Math.ceil(start + count - 1e-6));
+    var n = end - from, shift = start - from;
 
     // Layout: RS pane on top (when there is an RS line), then price, then
     // volume. The RS line sits in its own pane rather than over the candles -
@@ -128,7 +137,7 @@
     var priceH = cssH - priceTop - padB - volH - 6;
     var plotW = cssW - padL - padR;
 
-    var slice = function (arr) { return arr.slice(from); };
+    var slice = function (arr) { return arr.slice(from, end); };
     var highs = slice(series.h), lows = slice(series.l),
         opens = slice(series.o), closes = slice(series.c), vols = slice(series.v);
 
@@ -154,18 +163,41 @@
         }
       });
     }
+    // Once the chart has been moved, a level only counts if it is near the
+    // candles on screen: last year's prices should not be squashed flat to
+    // keep today's pivot in view.
+    var near = opts.view ? (hi - lo) * 0.5 : Infinity;
+    var candleLo = lo, candleHi = hi;
     [opts.pivot, opts.support].forEach(function (v) {
-      if (v == null) return;
+      if (v == null || v < candleLo - near || v > candleHi + near) return;
       if (v < lo) lo = v; if (v > hi) hi = v;
     });
     if (!isFinite(lo) || !isFinite(hi) || hi <= lo) { lo = 0; hi = 1; }
     var pad = (hi - lo) * 0.06;
     lo -= pad; hi += pad;
 
+    // Glide to a new price scale rather than jumping each time a high or low
+    // enters or leaves the window.
+    var settled = true, ease = opts.ease;
+    if (ease) {
+      if (ease.lo != null) {
+        var tol = (hi - lo) * 0.004;
+        var nlo = ease.lo + (lo - ease.lo) * 0.3, nhi = ease.hi + (hi - ease.hi) * 0.3;
+        settled = Math.abs(nlo - lo) < tol && Math.abs(nhi - hi) < tol;
+        if (!settled) { lo = nlo; hi = nhi; }
+      }
+      ease.lo = lo; ease.hi = hi;
+    }
+
     var y = function (p) { return priceTop + priceH - (p - lo) / (hi - lo) * priceH; };
-    var slot = plotW / n;
-    var bw = Math.max(1, Math.min(9, slot * 0.68));
-    var x = function (i) { return padL + slot * (i + 0.5); };
+    var slot = plotW / count;
+    var bw = Math.max(1, Math.min(22, slot * 0.68));
+    var x = function (i) { return padL + slot * (i + 0.5 - shift); };
+    // Everything plotted stays inside its pane: a bar half off the side, or a
+    // candle briefly beyond a gliding scale, must not run into the axis.
+    var clipTo = function (top, height) {
+      ctx.save(); ctx.beginPath(); ctx.rect(padL, top, plotW, height); ctx.clip();
+    };
 
     // --- RS pane: the stock priced in benchmarks, over its own average.
     //
@@ -189,6 +221,7 @@
         rlo -= rpad; rhi += rpad;
         var ry = function (p) { return padT + rsH - (p - rlo) / (rhi - rlo) * rsH; };
 
+        clipTo(padT, rsH);
         // The 21-day average first, so the RS line reads on top of it.
         ctx.strokeStyle = COLORS.rsMa; ctx.lineWidth = 1;
         ctx.beginPath();
@@ -215,7 +248,7 @@
           ctx.lineTo(x(t2), ry(b1));
           ctx.stroke();
         }
-
+        ctx.restore();
       }
       // Separator, so the pane reads as its own panel.
       var sepY = Math.round(padT + rsH + rsGap / 2) + 0.5;
@@ -239,9 +272,10 @@
     var labels = [];
     (opts.contractions || []).forEach(function (c, idx) {
       var a = c.high_idx - from, b = c.low_idx - from;
-      if (b < 0 || a > n) return;
-      a = Math.max(a, 0); b = Math.min(b, n - 1);
-      var x0 = padL + slot * a, x1 = padL + slot * (b + 1);
+      if (b < 0 || a >= n) return;
+      var x0 = Math.max(padL + slot * (a - shift), padL);
+      var x1 = Math.min(padL + slot * (b + 1 - shift), padL + plotW);
+      if (x1 <= x0) return;
       // Amber for a consolidation wider than the one before it: the base
       // loosened there, which is what stops it being a textbook VCP.
       var shade = Math.min(0.05 + idx * 0.025, 0.16);
@@ -255,13 +289,16 @@
     var vMax = 0;
     for (var k = 0; k < n; k++) if (vols[k] > vMax) vMax = vols[k];
     var volTop = priceTop + priceH + 6;
+    clipTo(volTop, volH);
     for (var m = 0; m < n; m++) {
       var vh = vMax ? (vols[m] / vMax) * volH : 0;
       ctx.fillStyle = closes[m] >= opens[m] ? COLORS.volUp : COLORS.volDown;
       ctx.fillRect(x(m) - bw / 2, volTop + volH - vh, bw, Math.max(vh, 0.5));
     }
+    ctx.restore();
 
     // --- candles
+    clipTo(priceTop, priceH);
     for (var q = 0; q < n; q++) {
       var up = closes[q] >= opens[q];
       ctx.strokeStyle = ctx.fillStyle = up ? COLORS.up : COLORS.down;
@@ -274,10 +311,6 @@
     }
 
     // --- moving averages
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(padL, priceTop, plotW, priceH);
-    ctx.clip();
     maKeys.forEach(function (key) {
       ctx.strokeStyle = COLORS[key]; ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -294,7 +327,7 @@
 
     // --- pivot and support lines
     function level(value, color, label) {
-      if (value == null) return;
+      if (value == null || value < lo || value > hi) return;
       var yy = Math.round(y(value)) + 0.5;
       ctx.save();
       ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
@@ -348,17 +381,208 @@
     });
     ctx.font = '10px -apple-system, sans-serif';
 
+    var cur = opts.cursor, cxx = null, tagX = null;
+    if (cur && cur.i >= from && cur.i < end) {
+      cxx = Math.round(Math.min(Math.max(x(cur.i - from), padL), padL + plotW)) + 0.5;
+      tagX = Math.min(Math.max(cxx - 25, padL), padL + plotW - 50);
+    }
+
     // --- date axis: first, middle, last
     ctx.fillStyle = COLORS.text; ctx.font = '9px -apple-system, sans-serif';
-    var dates = series.d.slice(from);
-    [[0, 'left'], [Math.floor(n / 2), 'center'], [n - 1, 'right']].forEach(function (p) {
+    var dates = slice(series.d);
+    [[0, 'left'], [Math.min(n - 1, Math.floor(shift + count / 2)), 'center'], [n - 1, 'right']].forEach(function (p) {
       var i3 = p[0];
       if (!dates[i3]) return;
       ctx.textAlign = p[1];
       var xx = p[1] === 'left' ? padL : p[1] === 'right' ? padL + plotW : padL + plotW / 2;
+      // Make way for the cursor's own date rather than showing half of this one.
+      var left = p[1] === 'left' ? xx : p[1] === 'right' ? xx - 44 : xx - 22;
+      if (tagX != null && left < tagX + 52 && left + 44 > tagX - 2) return;
       ctx.fillText(dates[i3].slice(2), xx, cssH - 7);
     });
+
+    // --- cursor: a line on the chosen bar, tagged with its date and the price
+    // at the height being pointed to
+    if (cxx != null) {
+      ctx.save();
+      ctx.strokeStyle = COLORS.text; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+      ctx.beginPath(); ctx.moveTo(cxx, padT); ctx.lineTo(cxx, volTop + volH);
+      var onPrice = cur.y >= priceTop && cur.y <= priceTop + priceH;
+      if (onPrice) { ctx.moveTo(padL, cur.y); ctx.lineTo(padL + plotW, cur.y); }
+      ctx.stroke();
+      ctx.restore();
+      var tag = function (text, left, top, w) {
+        ctx.fillStyle = '#e6edf3'; roundRect(ctx, left, top, w, 14, 3); ctx.fill();
+        ctx.fillStyle = '#0b0f14'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(text, left + w / 2, top + 7.5);
+      };
+      ctx.font = 'bold 9px -apple-system, sans-serif';
+      if (onPrice) {
+        tag(fmtPrice(lo + (priceTop + priceH - cur.y) / priceH * (hi - lo)),
+            padL + plotW + 2, cur.y - 7, padR - 3);
+      }
+      tag(series.d[cur.i].slice(2), tagX, cssH - 15, 50);
+    }
+
+    return { settled: settled, start: start, count: count, total: total, padL: padL, plotW: plotW };
   }
 
-  global.VCPChart = { draw: draw, COLORS: COLORS, aggregateWeekly: aggregateWeekly };
+  // -------------------------------------------------------------- gestures
+  var MIN_BARS = 12;           // closer than this there is no chart left to read
+  var HOLD_MS = 280, SLOP = 8;
+
+  function clampView(from, count, total) {
+    count = Math.min(Math.max(count, Math.min(MIN_BARS, total)), total);
+    return { from: Math.min(Math.max(from, 0), total - count), count: count };
+  }
+
+  /* Drag to move, pinch or wheel to zoom, tap or hover to read a bar, hold and
+     slide to read along, double-tap to reset.
+
+     An up-and-down drag is left alone: on a phone that is the page scrolling,
+     and the chart fills most of the screen.
+
+     @param h  geometry() of the last draw, move(view), cursor(point|null),
+               hasCursor(), reset(), and claim(), called once a gesture is
+               known to be the chart's so nothing else acts on it. */
+  function interact(canvas, h) {
+    var g = null, hold = 0, fling = 0, lastTap = null, lastTouch = 0;
+
+    function barAt(geo, px) { return geo.start + (px - geo.padL) / geo.plotW * geo.count; }
+    function spot(p) {
+      var r = canvas.getBoundingClientRect();
+      return { x: p.clientX - r.left, y: p.clientY - r.top };
+    }
+    function point(p) {
+      var geo = h.geometry();
+      if (!geo) return;
+      var i = Math.floor(barAt(geo, Math.min(Math.max(p.x, geo.padL), geo.padL + geo.plotW - 1)));
+      h.cursor({ i: Math.min(Math.max(i, 0), geo.total - 1), y: p.y });
+    }
+    function moveTo(geo, bar, px, count) {
+      // Keep `bar` under the pixel `px` at the new zoom.
+      count = clampView(0, count, geo.total).count;
+      h.move(clampView(bar - (px - geo.padL) / geo.plotW * count, count, geo.total));
+    }
+    function stop() { clearTimeout(hold); cancelAnimationFrame(fling); }
+
+    function startPan(p) {
+      var geo = h.geometry();
+      g = { mode: 'pan', geo: geo, bar: barAt(geo, p.x), x: p.x, t: Date.now(), v: 0 };
+    }
+    function pan(p) {
+      var now = Date.now(), dt = Math.max(now - g.t, 1);
+      g.v = g.v * 0.6 + (p.x - g.x) / dt * 0.4;
+      g.x = p.x; g.t = now;
+      moveTo(g.geo, g.bar, p.x, g.geo.count);
+    }
+    function coast(v) {
+      // Carry on after a flick, slowing to a stop.
+      var last = Date.now();
+      (function step() {
+        var geo = h.geometry(), now = Date.now(), dt = Math.min(now - last, 40);
+        last = now;
+        if (!geo || Math.abs(v) < 0.02) return;
+        var view = clampView(geo.start - v * dt / geo.plotW * geo.count, geo.count, geo.total);
+        if (view.from === geo.start && dt) return;            // reached the end
+        h.move(view);
+        v *= Math.pow(0.995, dt);
+        fling = requestAnimationFrame(step);
+      })();
+    }
+    function startPinch(e) {
+      var a = spot(e.touches[0]), b = spot(e.touches[1]), geo = h.geometry();
+      var mid = (a.x + b.x) / 2;
+      g = { mode: 'pinch', geo: geo, bar: barAt(geo, mid),
+            gap: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1) };
+    }
+
+    canvas.addEventListener('touchstart', function (e) {
+      lastTouch = Date.now();
+      stop();
+      if (!h.geometry()) return;
+      if (e.touches.length === 2) { h.claim(); startPinch(e); return; }
+      if (e.touches.length > 2) { g = null; return; }
+      var p = spot(e.touches[0]);
+      g = { mode: 'wait', at: p, from: p };
+      hold = setTimeout(function () { h.claim(); g = { mode: 'read' }; point(p); }, HOLD_MS);
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', function (e) {
+      if (!g) return;
+      var p = spot(e.touches[0]);
+      if (g.mode === 'wait') {
+        var dx = Math.abs(p.x - g.at.x), dy = Math.abs(p.y - g.at.y);
+        if (dx < SLOP && dy < SLOP) return;
+        clearTimeout(hold);
+        if (dx <= dy) { g = null; return; }
+        h.claim();
+        startPan(p);
+      }
+      if (e.cancelable) e.preventDefault();
+      if (g.mode === 'pan') pan(p);
+      else if (g.mode === 'read') point(p);
+      else if (g.mode === 'pinch' && e.touches.length === 2) {
+        var q = spot(e.touches[1]);
+        var gap = Math.max(Math.hypot(p.x - q.x, p.y - q.y), 1);
+        moveTo(g.geo, g.bar, (p.x + q.x) / 2, g.geo.count * g.gap / gap);
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', function (e) {
+      lastTouch = Date.now();
+      clearTimeout(hold);
+      if (!g) return;
+      // One finger lifted from a pinch: the other carries on dragging.
+      if (e.touches.length === 1) { startPan(spot(e.touches[0])); return; }
+      if (g.mode === 'pan' && Date.now() - g.t < 60 && Math.abs(g.v) > 0.25) coast(g.v);
+      if (g.mode === 'wait') {
+        if (e.cancelable) e.preventDefault();
+        var now = Date.now(), at = g.at;
+        if (lastTap && now - lastTap.t < 320 && Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < 32) {
+          lastTap = null;
+          h.reset();
+        } else {
+          lastTap = { t: now, x: at.x, y: at.y };
+          if (h.hasCursor()) h.cursor(null); else point(at);
+        }
+      }
+      g = null;
+    }, { passive: false });
+    canvas.addEventListener('touchcancel', function () { stop(); g = null; });
+    // iOS zooms the page on a pinch unless told not to.
+    canvas.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+
+    // --- mouse. Browsers replay taps as mouse events; those are not a mouse.
+    function ghost() { return Date.now() - lastTouch < 800; }
+    canvas.addEventListener('mousedown', function (e) {
+      if (ghost() || e.button || !h.geometry()) return;
+      e.preventDefault();
+      stop();
+      h.cursor(null);
+      startPan(spot(e));
+    });
+    window.addEventListener('mousemove', function (e) {
+      if (g && g.mode === 'pan' && !ghost()) pan(spot(e));
+      else if (e.target === canvas && !ghost()) point(spot(e));
+    });
+    window.addEventListener('mouseup', function () { if (!ghost()) g = null; });
+    canvas.addEventListener('mouseleave', function () { if (!ghost()) h.cursor(null); });
+    canvas.addEventListener('dblclick', function () { if (!ghost()) h.reset(); });
+    canvas.addEventListener('wheel', function (e) {
+      var geo = h.geometry();
+      if (!geo) return;
+      e.preventDefault();
+      stop();
+      var px = spot(e).x;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        moveTo(geo, barAt(geo, px + e.deltaX), px, geo.count);
+      } else {
+        var by = Math.max(-80, Math.min(80, e.deltaY));
+        moveTo(geo, barAt(geo, px), px, geo.count * Math.exp(by * (e.ctrlKey ? 0.01 : 0.003)));
+      }
+    }, { passive: false });
+  }
+
+  global.VCPChart = { draw: draw, interact: interact, clampView: clampView, fmtPrice: fmtPrice, COLORS: COLORS, aggregateWeekly: aggregateWeekly };
 })(window);

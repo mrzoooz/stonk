@@ -36,7 +36,7 @@
   var BARS_PER_MONTH = { daily: 21.7, weekly: 4.35 };
 
   var el = {};
-  ['status', 'pull', 'sheet-body', 'list', 'empty', 'tabs', 'search', 'sort', 'refresh', 'detail', 'back',
+  ['status', 'pull', 'chart-read', 'sheet-body', 'list', 'empty', 'tabs', 'search', 'sort', 'refresh', 'detail', 'back',
    'd-symbol', 'd-name', 'd-star', 'chart', 'chart-legend', 'plan', 'd-contractions',
    'd-vcp', 'd-stage2', 'acct', 'riskpct', 'calc-out', 'foot-note', 'range-row',
    'chart-wrap', 'calc-card', 'interval-row', 'chart-controls',
@@ -321,6 +321,11 @@
   function openDetail(sym) {
     var row = findRow(sym);
     if (!row) return;
+    // Another stock starts from the usual view; a refresh of this one keeps it.
+    if (!state.current || state.current.symbol !== sym) {
+      chart.view = chart.cursor = chart.now = chart.geo = null;
+      chart.ease = {};
+    }
     state.current = row;
     el['d-symbol'].textContent = row.symbol;
     el['d-name'].textContent = row.name || row.exchange || '';
@@ -364,7 +369,8 @@
     el['calc-card'].hidden = !hasPivot;
 
     if (row.has_series) {
-      el.chart.getContext('2d').clearRect(0, 0, el.chart.width, el.chart.height);
+      // Blank until the new stock arrives; a refresh leaves the chart up.
+      if (!chart.now) el.chart.getContext('2d').clearRect(0, 0, el.chart.width, el.chart.height);
       fetch('data/series/' + encodeURIComponent(sym) + '.json')
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (series) {
@@ -375,6 +381,66 @@
         .catch(function () {});
     }
   }
+
+  /* What the chart is showing. `view` is null until it is dragged or zoomed,
+     and then holds the window in bars; the range buttons set it back to null.
+     `now` is what the last full draw worked out, reused for each frame. */
+  var chart = { view: null, cursor: null, ease: {}, now: null, geo: null, frame: 0 };
+
+  function paintChart() {
+    chart.frame = 0;
+    var c = chart.now;
+    if (!c || !state.current) return;
+    var total = c.series.c.length;
+    if (chart.view) chart.view = VCPChart.clampView(chart.view.from, chart.view.count, total);
+    c.opts.view = chart.view;
+    c.opts.ease = chart.ease;
+    c.opts.cursor = chart.cursor;
+    // Zoomed in, the candles need the height more than the long averages do.
+    c.opts.fitPriceOnly = chart.view
+      ? chart.view.count < 5.5 * BARS_PER_MONTH[state.interval] : c.fitPriceOnly;
+    chart.geo = VCPChart.draw(el.chart, c.series, c.opts);
+    renderReadout();
+    if (!chart.geo.settled) queuePaint();
+  }
+  function queuePaint() {
+    if (!chart.frame) chart.frame = requestAnimationFrame(paintChart);
+  }
+
+  var CAN_HOVER = !!(window.matchMedia && matchMedia('(hover: hover)').matches);
+  function renderReadout() {
+    var s = chart.now.series, i = chart.cursor && chart.cursor.i;
+    if (i == null || i >= s.c.length) {
+      el['chart-read'].textContent = chart.view
+        ? 'Double-' + (CAN_HOVER ? 'click' : 'tap') + ' to reset'
+        : CAN_HOVER ? 'Drag to move · scroll to zoom · hover for prices'
+                    : 'Drag to move · pinch to zoom · tap for prices';
+      return;
+    }
+    var f = VCPChart.fmtPrice, prev = s.c[i - 1];
+    var chg = prev ? (s.c[i] / prev - 1) * 100 : null;
+    var vol = s.v[i] >= 1e6 ? (s.v[i] / 1e6).toFixed(1) + 'M' : Math.round(s.v[i] / 1e3) + 'K';
+    el['chart-read'].innerHTML = '<b>' + s.d[i].slice(2) + '</b>' +
+      [['O', s.o[i]], ['H', s.h[i]], ['L', s.l[i]], ['C', s.c[i]]].map(function (p) {
+        return '<span>' + p[0] + ' <b>' + f(p[1]) + '</b></span>';
+      }).join('') +
+      (chg == null ? '' : '<b class="' + (chg >= 0 ? 'up' : 'down') + '">' +
+        (chg >= 0 ? '+' : '') + chg.toFixed(1) + '%</b>') +
+      '<span>Vol <b>' + vol + '</b></span>';
+  }
+
+  VCPChart.interact(el.chart, {
+    geometry: function () { return state.current && chart.geo; },
+    move: function (view) {
+      var first = !chart.view;
+      chart.view = view;
+      if (first) drawChart(); else queuePaint();      // the first one frees the range buttons
+    },
+    cursor: function (c) { chart.cursor = c; queuePaint(); },
+    hasCursor: function () { return !!chart.cursor; },
+    reset: function () { chart.view = chart.cursor = null; drawChart(); },
+    claim: function () { disarmPull(); }
+  });
 
   function drawChart() {
     var row = state.current;
@@ -411,7 +477,7 @@
     var hasBase = contractions.length > 0;
     var range = state.months === 'base' && !hasBase ? 6 : state.months;
     el['range-row'].querySelector('[data-months="base"]').hidden = !hasBase;
-    markActive('range-row', 'months', String(range));
+    markActive('range-row', 'months', chart.view ? '' : String(range));
     if (range === 'base') {
       var firstBar = Math.max(0, contractions[0].high_idx);
       bars = Math.min(total, Math.round((total - firstBar) * 1.4) + 4);
@@ -421,18 +487,15 @@
       bars = Math.round(range * BARS_PER_MONTH[state.interval]);
     }
 
-    VCPChart.draw(el.chart, series, {
-      bars: bars,
-      pivot: v.pivot,
-      support: v.support,
-      contractions: contractions,
+    chart.now = {
+      series: series,
       fitPriceOnly: fitPriceOnly,
-      rsRating: state.current && state.current.rs_rating,
-      benchmark: (state.data && state.data.benchmark) || 'SPY'
-    });
+      opts: { bars: bars, pivot: v.pivot, support: v.support, contractions: contractions }
+    };
+    paintChart();
     renderRSHead(series, bars);
     el['chart-legend'].innerHTML =
-      (range === 'base'
+      (range === 'base' && !chart.view
         ? '<span>Base view - scaled to the consolidations, so the longer averages sit off-chart</span>'
         : '') +
       legendItem(VCPChart.COLORS.ma50, '50MA') +
@@ -450,8 +513,8 @@
   }
   /* The RS heading and the explainer beneath the chart.
 
-     Both read off the same window the chart is drawing, so the wording always
-     describes what is actually on screen rather than the full history. */
+     Both describe the stock today over the range picked with the buttons.
+     Dragging the chart back in time does not change what is true now. */
   function renderRSHead(series, bars) {
     var rating = state.current && state.current.rs_rating;
     var bench = (state.data && state.data.config && state.data.config.benchmark) || 'SPY';
@@ -631,7 +694,7 @@
   function setExpanded(on) {
     var hasBase = !!(state.current && state.current.vcp &&
                      (state.current.vcp.contractions || []).length);
-    if (on && hasBase && state.months !== 'base') {
+    if (on && hasBase && !chart.view && state.months !== 'base') {
       state.months = 'base';
       markActive('range-row', 'months', 'base');
       saveChartPrefs();
@@ -956,6 +1019,15 @@
     if (text) el.pull.textContent = text;
   }
 
+  /* Something else has taken over this touch. */
+  function disarmPull() {
+    pull.armed = false;
+    if (!pull.active) return;
+    pull.active = false;
+    el.pull.classList.remove('is-dragging');
+    showPull(0);
+  }
+
   function atTop() {
     if (state.expanded) return false;            // the chart fills the screen
     var top = el.detail.hidden ? window.scrollY : el['sheet-body'].scrollTop;
@@ -963,6 +1035,7 @@
   }
 
   document.addEventListener('touchstart', function (e) {
+    disarmPull();
     pull.armed = !pull.busy && e.touches.length === 1 && atTop();
     pull.active = false;
     pull.dist = 0;
@@ -1043,6 +1116,16 @@
     el[row].addEventListener('click', function (e) {
       var b = e.target.closest('.range');
       if (!b) return;
+      if (key === 'interval' && chart.view && b.dataset.interval !== state.interval && chart.geo) {
+        // Same stretch of time, counted in the other size of candle.
+        var r = state.current;
+        if (!r._weekly) r._weekly = VCPChart.aggregateWeekly(r._series);
+        var k = r._weekly.c.length / r._series.c.length;
+        if (b.dataset.interval === 'daily') k = 1 / k;
+        chart.view = { from: chart.view.from * k, count: chart.view.count * k };
+      } else if (key === 'months') chart.view = null;
+      chart.cursor = null;
+      chart.ease = {};
       state[key] = parse(b);
       Array.prototype.forEach.call(el[row].children, function (x) {
         x.classList.toggle('is-active', x === b);

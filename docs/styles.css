@@ -174,7 +174,7 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 }
 .chart-panel.is-expanded .chart-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .chart-panel.is-expanded .chart-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.chart-panel.is-expanded #chart { flex: 1; height: auto; min-height: 0; }
+.chart-panel.is-expanded #chart { flex: 1; height: auto; min-height: 0; touch-action: none; }
 
 .chart-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px;
                   align-items: center; justify-content: space-between; }
@@ -188,7 +188,15 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 
 .chart-wrap { position: relative; background: var(--surface); border: 1px solid var(--line);
               border-radius: var(--radius); padding: 6px; }
-#chart { width: 100%; height: 365px; display: block; touch-action: pan-y; }
+#chart { width: 100%; height: 365px; display: block; touch-action: pan-y; cursor: crosshair;
+         -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* One line, always there, so reading a bar never shifts the chart. */
+.chart-read { height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; color: var(--muted);
+              display: flex; gap: 7px; overflow: hidden; white-space: nowrap;
+              font-variant-numeric: tabular-nums; }
+.chart-read b { color: var(--text); font-weight: 600; }
+.chart-read b.up { color: var(--green); }
+.chart-read b.down { color: var(--red); }
 .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 10px; color: var(--muted); padding: 4px 4px 2px; }
 .legend i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 4px; }
 
