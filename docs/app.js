@@ -420,9 +420,12 @@
     var f = VCPChart.fmtPrice, prev = s.c[i - 1];
     var chg = prev ? (s.c[i] / prev - 1) * 100 : null;
     var vol = s.v[i] >= 1e6 ? (s.v[i] / 1e6).toFixed(1) + 'M' : Math.round(s.v[i] / 1e3) + 'K';
+    // Coloured like the candle itself: green closed at or above its open. The
+    // % is against the day before, so after a gap the two can differ.
+    var side = s.c[i] >= s.o[i] ? 'up' : 'down';
     el['chart-read'].innerHTML = '<b>' + s.d[i].slice(2) + '</b>' +
       [['O', s.o[i]], ['H', s.h[i]], ['L', s.l[i]], ['C', s.c[i]]].map(function (p) {
-        return '<span>' + p[0] + ' <b>' + f(p[1]) + '</b></span>';
+        return '<span>' + p[0] + ' <b class="' + side + '">' + f(p[1]) + '</b></span>';
       }).join('') +
       (chg == null ? '' : '<b class="' + (chg >= 0 ? 'up' : 'down') + '">' +
         (chg >= 0 ? '+' : '') + chg.toFixed(1) + '%</b>') +
