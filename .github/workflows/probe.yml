@@ -19,17 +19,31 @@ on:
         description: "Replay the screener day by day on this symbol instead"
         required: false
         default: ""
+      study:
+        description: "Compare rule changes over the cached price history instead"
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        if: inputs.study
+        with:
+          path: cache
+          key: prices-none
+          restore-keys: |
+            prices-
+      - run: python -m tools.study_rules
+        if: inputs.study
       - run: python -m tools.case_study
         if: inputs.case != ''
         env:
@@ -37,7 +51,7 @@ jobs:
       - run: python -m tools.probe_sector
         if: inputs.sector
       - run: python tools/probe_live.py
-        if: ${{ !inputs.sector && inputs.case == '' }}
+        if: ${{ !inputs.sector && inputs.case == '' && !inputs.study }}
         env:
           PYTHONPATH: .
       - run: python tools/probe_sources.py
