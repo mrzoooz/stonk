@@ -24,18 +24,17 @@ def show(label: str, url: str, around: str | None = None) -> None:
 
 
 def main() -> int:
-    for col in ("sector", "industry", "tags"):
-        show(f"bulk {col}", f"{SA}/api/screener/s/d/{col}")
-    show("bulk both", f"{SA}/api/screener/s/bd/sector+industry.json")
-    for kind in ("overview", "profile", "company", "info"):
-        show(f"api {kind}", f"{SA}/api/symbol/s/ntsk/{kind}")
-    for s in ("ntsk", "crwd"):
-        show(f"{s} overview page", f"{SA}/stocks/{s}/", r"industry|cyber ?security")
-        show(f"{s} company page", f"{SA}/stocks/{s}/company/", r"industry|sic code|cyber ?security")
-    show("company data", f"{SA}/stocks/ntsk/company/__data.json")
-    show("theme list", f"{SA}/list/cybersecurity-stocks/", r"NTSK|CRWD")
-    show("lists index", f"{SA}/list/", r"href=\"/list/[a-z-]+")
-    show("industries index", f"{SA}/stocks/industry/all/", r"software")
+    show("info NTSK", f"{SA}/api/symbol/s/ntsk/info", r"marketCap|\"ms\"|sector")
+    status, _, body = hit(f"{SA}/api/symbol/s/ntsk/info", 10)
+    print("   ", body[380:1500])
+    status, _, body = hit(f"{SA}/stocks/ntsk/company/__data.json", 10)
+    print("=== company data in full")
+    print("   ", body[380:6715])
+    status, _, body = hit(f"{SA}/stocks/ntsk/__data.json", 10)
+    print("=== overview data", status, len(body))
+    print("   ", body[380:6500])
+    for s in ("brk.b", "gsat", "tsm", "nope123"):
+        show(f"{s} overview data", f"{SA}/stocks/{s}/__data.json", r"marketCap|\"Sector\"")
     return 0
 
 
