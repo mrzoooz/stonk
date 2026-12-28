@@ -3,6 +3,7 @@ import json
 import pandas as pd
 import pytest
 
+from screener import run
 from screener.fetch import PriceStore
 from screener.run import evaluate_symbol, main
 from tests.synth import _bars, benchmark_like, leg
@@ -125,3 +126,48 @@ def test_a_stale_symbol_is_dropped(tmp_path):
         market_date=df.index[-1] + pd.Timedelta(days=30),
     )
     assert stale is None
+
+
+@pytest.mark.parametrize("source_up", [True, False])
+def test_charts_go_back_further_than_the_screen_does(screened, tmp_path, monkeypatch, source_up):
+    """Longer charts must not move a marker or change what was picked."""
+    before, out = screened
+    short = json.loads((out / "series" / "TIGHT.json").read_text())
+    asked = []
+
+    def long_history(symbols, _cfg, _start):
+        asked.extend(symbols)
+        if not source_up:
+            return {}
+        result = {}
+        for sym in symbols:
+            store = PriceStore(tmp_path / "prices.sqlite")
+            df = store.load(sym)
+            store.close()
+            idx = pd.bdate_range(end=df.index[0], periods=301)[:-1]
+            first = df.iloc[0]
+            older = pd.DataFrame({k: float(first[k]) for k in df.columns}, index=idx)
+            result[sym] = pd.concat([older, df])
+        return result
+
+    monkeypatch.setattr(run, "fetch_long", long_history)
+    monkeypatch.setattr(run, "update_prices",
+                        lambda symbols, *a, **k: {"ok": len(symbols), "empty": 0, "total": len(symbols)})
+    out2 = tmp_path / "out2"
+    assert main(["--cache", str(tmp_path / "prices.sqlite"), "--out", str(out2),
+                 "--symbols", "TIGHT,WIDE,DOWN,RAN"]) == 0
+    after = json.loads((out2 / "screen.json").read_text())
+    longer = json.loads((out2 / "series" / "TIGHT.json").read_text())
+
+    # Only charted names, and the benchmark for the RS line.
+    assert set(asked) == {"TIGHT", "WIDE", "RAN", "SPY"}
+    added = 300 if source_up else 0
+    assert len(longer["c"]) == len(short["c"]) + added
+    assert longer["c"][added:] == short["c"]
+    assert longer["rs"][0] is not None and longer["rs"][added:] == short["rs"]
+
+    a, b = before["ready"][0], after["ready"][0]
+    assert a["vcp"]["metrics"] == b["vcp"]["metrics"] and a["score"] == b["score"]
+    for x, y in zip(a["vcp"]["contractions"], b["vcp"]["contractions"], strict=True):
+        assert short["d"][x["high_idx"]] == longer["d"][y["high_idx"]]
+        assert short["d"][x["low_idx"]] == longer["d"][y["low_idx"]]

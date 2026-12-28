@@ -184,7 +184,7 @@ the way when you want the numbers below it. Each consolidation band is labelled
 with its depth, so the shrinking T1 -> T2 -> T3 sequence is readable without
 cross-referencing the table.
 
-It has two independent controls: **range** (Base / 3M / 6M / 1Y / 2Y) and
+It has two independent controls: **range** (Base / 3M / 6M / 1Y / 2Y / 5Y) and
 **interval** (daily or weekly candles).
 
 **Base** frames the consolidations themselves, and expanding the chart selects
