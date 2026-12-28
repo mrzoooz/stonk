@@ -274,3 +274,10 @@ table.t tr.widened td { color: var(--amber); }
   width: 5px; height: 5px; border-radius: 50%; background: var(--blue); }
 .quote-note { font-size: 11px; color: var(--muted); padding: 2px 4px 0; }
 .quote-note.stale { color: var(--amber); }
+
+/* --- pull to refresh: a pill that follows the finger down from the top ---- */
+.pull { position: fixed; top: var(--safe-top); left: 50%; z-index: 60; pointer-events: none;
+        transform: translate(-50%, -48px); opacity: 0; padding: 7px 14px; border-radius: 999px;
+        background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
+        font-size: 12px; white-space: nowrap; transition: transform .2s, opacity .2s; }
+.pull.is-dragging { transition: none; }

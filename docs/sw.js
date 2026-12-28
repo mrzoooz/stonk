@@ -5,7 +5,7 @@
    that had opened the app once kept serving that build forever - new features
    never arrived. These files are small and unhashed, so being correct about
    freshness matters more than saving a few milliseconds. */
-var VERSION = 'vcp-v15';
+var VERSION = 'vcp-v16';
 var SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'chart.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'
@@ -34,17 +34,20 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET') return;
   if (new URL(req.url).origin !== self.location.origin) return;
 
+  // A refresh adds ?t=... to get past the CDN. Stored without it, there is one
+  // copy of each file rather than one per refresh, and offline finds it.
+  var plain = req.url.split('?')[0];
   e.respondWith(
     fetch(req).then(function (res) {
       if (res && res.status === 200) {
         var copy = res.clone();
-        caches.open(VERSION).then(function (c) { c.put(req, copy); });
+        caches.open(VERSION).then(function (c) { c.put(plain, copy); });
       }
       return res;
     }).catch(function () {
       // Offline: serve the last good copy, falling back to the app shell so a
       // cold navigation still opens.
-      return caches.match(req).then(function (hit) {
+      return caches.match(plain).then(function (hit) {
         return hit || caches.match('index.html');
       });
     })

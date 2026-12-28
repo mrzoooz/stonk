@@ -36,7 +36,7 @@
   var BARS_PER_MONTH = { daily: 21.7, weekly: 4.35 };
 
   var el = {};
-  ['status', 'list', 'empty', 'tabs', 'search', 'sort', 'refresh', 'detail', 'back',
+  ['status', 'pull', 'sheet-body', 'list', 'empty', 'tabs', 'search', 'sort', 'refresh', 'detail', 'back',
    'd-symbol', 'd-name', 'd-star', 'chart', 'chart-legend', 'plan', 'd-contractions',
    'd-vcp', 'd-stage2', 'acct', 'riskpct', 'calc-out', 'foot-note', 'range-row',
    'chart-wrap', 'calc-card', 'interval-row', 'chart-controls',
@@ -575,10 +575,10 @@
      app simply keeps showing the close it was built with. */
   function loadQuotes() {
     var url = state.data && state.data.config && state.data.config.quotes_url;
-    if (!url) return;
+    if (!url) return Promise.resolve();
     // raw.githubusercontent caches for ~5 minutes; the buster gets the file
     // that the last workflow run actually wrote.
-    fetch(url + '?t=' + Date.now(), { cache: 'no-store' })
+    return fetch(url + '?t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d || !d.quotes) return;
@@ -889,10 +889,11 @@
   }
 
   // ------------------------------------------------------------- data load
+  /* Resolves to whether the results could be loaded. */
   function load(force) {
     el.status.classList.remove('err');
-    el.status.textContent = 'Loading…';
-    fetch(DATA_URL + (force ? '?t=' + Date.now() : ''), force ? { cache: 'reload' } : {})
+    if (!state.data) el.status.textContent = 'Loading…';
+    return fetch(DATA_URL + (force ? '?t=' + Date.now() : ''), force ? { cache: 'reload' } : {})
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -907,16 +908,91 @@
           'fixed until tonight. Prices refresh about hourly during market hours ' +
           'and may be delayed at source, so treat them as roughly current, not live. ' +
           'Not investment advice.';
-        loadQuotes();
+        // An open stock keeps showing, with whatever is new about it.
+        if (state.current && findRow(state.current.symbol)) openDetail(state.current.symbol);
+        return loadQuotes();
       })
+      .then(function () { return true; })
       .catch(function (err) {
         el.status.classList.add('err');
+        if (state.data) {
+          el.status.textContent = 'Could not refresh. Showing data through ' +
+            (state.data.as_of || '?') + '.';
+          return false;
+        }
         el.status.textContent = 'Could not load results (' + err.message + '). ' +
           'If the nightly scan has not run yet, there is nothing to show.';
         el.empty.hidden = false;
         el.empty.textContent = 'No data yet.';
+        return false;
       });
   }
+
+  // ------------------------------------------------------ pull to refresh
+  /* A home-screen app has no browser pull-to-refresh, so this is its own.
+     Works from the top of the list and from the top of an open stock. */
+  var PULL_TRIGGER = 64, PULL_MAX = 96;
+  var pull = { y: 0, x: 0, dist: 0, armed: false, active: false, busy: false };
+  var swReg = null, reloadOnUpdate = false;
+
+  function refresh() {
+    if (pull.busy) return;
+    pull.busy = true;
+    showPull(PULL_TRIGGER, 'Refreshing…');
+    // Pick up a new version of the app as well as new data: from the home
+    // screen it can otherwise stay on an old one for days.
+    reloadOnUpdate = true;
+    if (swReg) swReg.update().catch(function () {});
+    var shown = new Promise(function (done) { setTimeout(done, 500); });
+    Promise.all([load(true), shown]).then(function (r) {
+      showPull(PULL_TRIGGER, r[0] ? 'Up to date' : 'Could not refresh');
+      setTimeout(function () { pull.busy = false; showPull(0); }, 700);
+    });
+  }
+
+  function showPull(dist, text) {
+    el.pull.style.transform = 'translate(-50%,' + (dist - 48) + 'px)';
+    el.pull.style.opacity = Math.min(1, dist / PULL_TRIGGER);
+    if (text) el.pull.textContent = text;
+  }
+
+  function atTop() {
+    if (state.expanded) return false;            // the chart fills the screen
+    var top = el.detail.hidden ? window.scrollY : el['sheet-body'].scrollTop;
+    return top <= 0;
+  }
+
+  document.addEventListener('touchstart', function (e) {
+    pull.armed = !pull.busy && e.touches.length === 1 && atTop();
+    pull.active = false;
+    pull.dist = 0;
+    pull.y = e.touches[0].clientY;
+    pull.x = e.touches[0].clientX;
+  }, { passive: true });
+
+  document.addEventListener('touchmove', function (e) {
+    if (!pull.armed) return;
+    var dy = e.touches[0].clientY - pull.y, dx = Math.abs(e.touches[0].clientX - pull.x);
+    if (!pull.active) {
+      if (Math.abs(dy) < 8 && dx < 8) return;
+      // Sideways, upward, or a second finger: an ordinary gesture, not a pull.
+      if (dy <= dx || e.touches.length > 1) { pull.armed = false; return; }
+      pull.active = true;
+      el.pull.classList.add('is-dragging');
+    }
+    if (e.cancelable) e.preventDefault();
+    pull.dist = Math.max(0, Math.min(PULL_MAX, dy * 0.5));
+    showPull(pull.dist, pull.dist >= PULL_TRIGGER ? 'Release to refresh' : 'Pull to refresh');
+  }, { passive: false });
+
+  function endPull(e) {
+    if (!pull.active) return;
+    pull.active = pull.armed = false;
+    el.pull.classList.remove('is-dragging');
+    if (e.type === 'touchend' && pull.dist >= PULL_TRIGGER) refresh(); else showPull(0);
+  }
+  document.addEventListener('touchend', endPull);
+  document.addEventListener('touchcancel', endPull);
 
   // ------------------------------------------------------------- events
   el.tabs.addEventListener('click', function (e) {
@@ -954,7 +1030,7 @@
     render();
   });
   el.sort.addEventListener('change', function () { state.sort = el.sort.value; render(); });
-  el.refresh.addEventListener('click', function () { load(true); });
+  el.refresh.addEventListener('click', refresh);
   el.back.addEventListener('click', closeDetail);
   el['d-star'].addEventListener('click', function () {
     if (!state.current) return;
@@ -1041,7 +1117,11 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      navigator.serviceWorker.register('sw.js')
+        .then(function (reg) { swReg = reg; }).catch(function () {});
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (reloadOnUpdate) location.reload();
     });
   }
 
