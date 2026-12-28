@@ -10,6 +10,11 @@ on:
         type: boolean
         required: false
         default: false
+      sector:
+        description: "Only look at where sector and industry come from"
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   probe:
@@ -21,7 +26,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      - run: python -m tools.probe_sector
+        if: inputs.sector
       - run: python tools/probe_live.py
+        if: ${{ !inputs.sector }}
         env:
           PYTHONPATH: .
       - run: python tools/probe_sources.py
