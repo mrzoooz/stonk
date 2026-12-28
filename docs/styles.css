@@ -37,9 +37,14 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
   background: rgba(11,15,20,.94);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
-  padding: calc(var(--safe-top) + 10px) var(--pad) 8px;
+  padding: calc(var(--safe-top) + 10px) var(--pad) 8px var(--pad);
 }
-.topbar-row { display: flex; align-items: center; justify-content: space-between; }
+.topbar-row { display: flex; align-items: center; gap: 12px; }
+.topbar-row .icon-btn, .sheet-head .icon-btn { width: 44px; height: 44px; font-size: 20px; flex: none; }
+#refresh.is-busy { animation: spin .8s linear infinite; }
+#refresh.is-done { color: var(--green); border-color: var(--green); }
+#refresh.is-failed { color: var(--amber); border-color: var(--amber); }
+@keyframes spin { to { transform: rotate(360deg); } }
 .status { margin: 2px 0 8px; font-size: 12px; color: var(--muted); }
 .status.err { color: var(--amber); }
 
@@ -76,7 +81,7 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 .sort { flex: 0 0 auto; max-width: 45%; }
 
 /* ----------------------------------------------------------------- cards */
-.list { padding: 10px var(--pad) 80px; display: grid; gap: 10px; }
+.list { padding: 10px var(--pad) 80px var(--pad); display: grid; gap: 10px; }
 
 .card {
   background: var(--surface); border: 1px solid var(--line);
@@ -120,8 +125,8 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 .star { background: none; border: 0; color: var(--muted); font-size: 17px; padding: 0 2px; cursor: pointer; }
 .star.on { color: var(--amber); }
 
-.empty { color: var(--muted); text-align: center; padding: 40px var(--pad); font-size: 14px; }
-.foot { color: var(--muted); font-size: 11px; text-align: center; padding: 0 var(--pad) calc(var(--safe-bottom) + 20px); }
+.empty { color: var(--muted); text-align: center; padding: 40px var(--pad) 40px var(--pad); font-size: 14px; }
+.foot { color: var(--muted); font-size: 11px; text-align: center; padding: 0 var(--pad) calc(var(--safe-bottom) + 20px) var(--pad); }
 
 /* ----------------------------------------------------------------- sheet */
 .sheet {
@@ -132,7 +137,7 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 [hidden] { display: none !important; }
 .sheet-head {
   display: flex; align-items: center; gap: 10px;
-  padding: calc(var(--safe-top) + 10px) var(--pad) 10px;
+  padding: calc(var(--safe-top) + 10px) var(--pad) 10px var(--pad);
   border-bottom: 1px solid var(--line);
 }
 .sheet-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
@@ -144,12 +149,12 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 .sheet-price span.up { color: var(--green); }
 .sheet-price span.down { color: var(--red); }
 .sheet-asof { font-size: 10px; color: var(--muted); text-align: right;
-              padding: 0 var(--pad) 6px; margin: -4px 0 0; }
+              padding: 0 var(--pad) 6px var(--pad); margin: -4px 0 0; }
 
-.sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px var(--pad) calc(var(--safe-bottom) + 40px); }
+.sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px var(--pad) calc(var(--safe-bottom) + 40px) var(--pad); }
 
 .chart-panel { margin-bottom: 12px; }
-.chart-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.chart-head { display: flex; align-items: center; margin-bottom: 8px; }
 .chart-collapse {
   background: none; border: 0; color: var(--muted); cursor: pointer;
   font: 600 12px/1 -apple-system, sans-serif; letter-spacing: .6px;
@@ -158,7 +163,10 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 .chart-collapse .chev { transition: transform .15s ease; font-size: 11px; }
 .chart-panel.is-collapsed .chart-collapse .chev { transform: rotate(-90deg); }
 .chart-panel.is-collapsed .chart-body { display: none; }
-.icon-btn.small { width: 32px; height: 32px; font-size: 15px; }
+/* First in the row, and bigger, so it can be hit where it closes the full-screen
+   chart too: that puts it at the top of the screen. */
+#chart-expand { order: -1; margin-right: 10px; }
+.icon-btn.small { width: 40px; height: 40px; font-size: 16px; }
 .chart-price { display: none; margin-left: auto; margin-right: 10px; text-align: right; line-height: 1.15; }
 .chart-panel.is-expanded .chart-price { display: block; }
 .chart-price b { font-size: 17px; font-variant-numeric: tabular-nums; display: block; }
@@ -170,7 +178,7 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 .chart-panel.is-expanded {
   position: fixed; inset: 0; z-index: 60; margin: 0;
   background: var(--bg); display: flex; flex-direction: column;
-  padding: calc(var(--safe-top) + 10px) var(--pad) calc(var(--safe-bottom) + 10px);
+  padding: calc(var(--safe-top) + 10px) var(--pad) calc(var(--safe-bottom) + 10px) var(--pad);
 }
 .chart-panel.is-expanded .chart-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .chart-panel.is-expanded .chart-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -283,9 +291,11 @@ table.t tr.widened td { color: var(--amber); }
 .quote-note { font-size: 11px; color: var(--muted); padding: 2px 4px 0; }
 .quote-note.stale { color: var(--amber); }
 
-/* --- pull to refresh: a pill that follows the finger down from the top ---- */
-.pull { position: fixed; top: var(--safe-top); left: 50%; z-index: 60; pointer-events: none;
-        transform: translate(-50%, -48px); opacity: 0; padding: 7px 14px; border-radius: 999px;
-        background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
-        font-size: 12px; white-space: nowrap; transition: transform .2s, opacity .2s; }
-.pull.is-dragging { transition: none; }
+/* A closed iPhone Duo: 466 x 678, with the camera and clock over the top of its
+   right-hand 84pt. The app still runs edge to edge; only what sits still up
+   there moves clear, so every button can be pressed and the price read. */
+@media (min-width: 456px) and (max-width: 476px) and (min-height: 560px) and (max-height: 690px) {
+  .tabs, .controls, .sheet-price, .chart-panel.is-expanded .chart-price,
+  .chart-controls { margin-right: 74px; }
+  .chart-panel.is-expanded .rs-head { padding-right: 84px; }
+}

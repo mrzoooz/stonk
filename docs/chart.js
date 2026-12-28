@@ -443,8 +443,7 @@
      and the chart fills most of the screen.
 
      @param h  geometry() of the last draw, move(view), cursor(point|null),
-               hasCursor(), reset(), and claim(), called once a gesture is
-               known to be the chart's so nothing else acts on it. */
+               hasCursor() and reset(). */
   function interact(canvas, h) {
     var g = null, hold = 0, fling = 0, lastTap = null, lastTouch = 0;
 
@@ -501,11 +500,11 @@
       lastTouch = Date.now();
       stop();
       if (!h.geometry()) return;
-      if (e.touches.length === 2) { h.claim(); startPinch(e); return; }
+      if (e.touches.length === 2) { startPinch(e); return; }
       if (e.touches.length > 2) { g = null; return; }
       var p = spot(e.touches[0]);
       g = { mode: 'wait', at: p, from: p };
-      hold = setTimeout(function () { h.claim(); g = { mode: 'read' }; point(p); }, HOLD_MS);
+      hold = setTimeout(function () { g = { mode: 'read' }; point(p); }, HOLD_MS);
     }, { passive: true });
 
     canvas.addEventListener('touchmove', function (e) {
@@ -516,7 +515,6 @@
         if (dx < SLOP && dy < SLOP) return;
         clearTimeout(hold);
         if (dx <= dy) { g = null; return; }
-        h.claim();
         startPan(p);
       }
       if (e.cancelable) e.preventDefault();

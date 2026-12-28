@@ -36,7 +36,7 @@
   var BARS_PER_MONTH = { daily: 21.7, weekly: 4.35 };
 
   var el = {};
-  ['status', 'pull', 'chart-read', 'sheet-body', 'list', 'empty', 'tabs', 'search', 'sort', 'refresh', 'detail', 'back',
+  ['status', 'chart-read', 'sheet-body', 'list', 'empty', 'tabs', 'search', 'sort', 'refresh', 'detail', 'back',
    'd-symbol', 'd-name', 'd-star', 'chart', 'chart-legend', 'plan', 'd-contractions',
    'd-vcp', 'd-stage2', 'acct', 'riskpct', 'calc-out', 'foot-note', 'range-row',
    'chart-wrap', 'calc-card', 'interval-row', 'chart-controls',
@@ -438,8 +438,7 @@
     },
     cursor: function (c) { chart.cursor = c; queuePaint(); },
     hasCursor: function () { return !!chart.cursor; },
-    reset: function () { chart.view = chart.cursor = null; drawChart(); },
-    claim: function () { disarmPull(); }
+    reset: function () { chart.view = chart.cursor = null; drawChart(); }
   });
 
   function drawChart() {
@@ -991,81 +990,31 @@
       });
   }
 
-  // ------------------------------------------------------ pull to refresh
-  /* A home-screen app has no browser pull-to-refresh, so this is its own.
-     Works from the top of the list and from the top of an open stock. */
-  var PULL_TRIGGER = 64, PULL_MAX = 96;
-  var pull = { y: 0, x: 0, dist: 0, armed: false, active: false, busy: false };
-  var swReg = null, reloadOnUpdate = false;
+  // ------------------------------------------------------------- refresh
+  var swReg = null, reloadOnUpdate = false, refreshing = false;
 
   function refresh() {
-    if (pull.busy) return;
-    pull.busy = true;
-    showPull(PULL_TRIGGER, 'Refreshing…');
+    if (refreshing) return;
+    refreshing = true;
+    el.refresh.classList.add('is-busy');
+    el.status.textContent = 'Refreshing…';
     // Pick up a new version of the app as well as new data: from the home
     // screen it can otherwise stay on an old one for days.
     reloadOnUpdate = true;
     if (swReg) swReg.update().catch(function () {});
+    // Long enough to see it happened, even when nothing had changed.
     var shown = new Promise(function (done) { setTimeout(done, 500); });
     Promise.all([load(true), shown]).then(function (r) {
-      showPull(PULL_TRIGGER, r[0] ? 'Up to date' : 'Could not refresh');
-      setTimeout(function () { pull.busy = false; showPull(0); }, 700);
+      el.refresh.classList.remove('is-busy');
+      el.refresh.classList.add(r[0] ? 'is-done' : 'is-failed');
+      el.refresh.textContent = r[0] ? '✓' : '!';
+      setTimeout(function () {
+        el.refresh.classList.remove('is-done', 'is-failed');
+        el.refresh.textContent = '↻';
+        refreshing = false;
+      }, 1200);
     });
   }
-
-  function showPull(dist, text) {
-    el.pull.style.transform = 'translate(-50%,' + (dist - 48) + 'px)';
-    el.pull.style.opacity = Math.min(1, dist / PULL_TRIGGER);
-    if (text) el.pull.textContent = text;
-  }
-
-  /* Something else has taken over this touch. */
-  function disarmPull() {
-    pull.armed = false;
-    if (!pull.active) return;
-    pull.active = false;
-    el.pull.classList.remove('is-dragging');
-    showPull(0);
-  }
-
-  function atTop() {
-    if (state.expanded) return false;            // the chart fills the screen
-    var top = el.detail.hidden ? window.scrollY : el['sheet-body'].scrollTop;
-    return top <= 0;
-  }
-
-  document.addEventListener('touchstart', function (e) {
-    disarmPull();
-    pull.armed = !pull.busy && e.touches.length === 1 && atTop();
-    pull.active = false;
-    pull.dist = 0;
-    pull.y = e.touches[0].clientY;
-    pull.x = e.touches[0].clientX;
-  }, { passive: true });
-
-  document.addEventListener('touchmove', function (e) {
-    if (!pull.armed) return;
-    var dy = e.touches[0].clientY - pull.y, dx = Math.abs(e.touches[0].clientX - pull.x);
-    if (!pull.active) {
-      if (Math.abs(dy) < 8 && dx < 8) return;
-      // Sideways, upward, or a second finger: an ordinary gesture, not a pull.
-      if (dy <= dx || e.touches.length > 1) { pull.armed = false; return; }
-      pull.active = true;
-      el.pull.classList.add('is-dragging');
-    }
-    if (e.cancelable) e.preventDefault();
-    pull.dist = Math.max(0, Math.min(PULL_MAX, dy * 0.5));
-    showPull(pull.dist, pull.dist >= PULL_TRIGGER ? 'Release to refresh' : 'Pull to refresh');
-  }, { passive: false });
-
-  function endPull(e) {
-    if (!pull.active) return;
-    pull.active = pull.armed = false;
-    el.pull.classList.remove('is-dragging');
-    if (e.type === 'touchend' && pull.dist >= PULL_TRIGGER) refresh(); else showPull(0);
-  }
-  document.addEventListener('touchend', endPull);
-  document.addEventListener('touchcancel', endPull);
 
   // ------------------------------------------------------------- events
   el.tabs.addEventListener('click', function (e) {

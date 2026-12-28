@@ -14,12 +14,13 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div id="pull" class="pull" role="status"></div>
 
 <header class="topbar">
   <div class="topbar-row">
-    <h1>VCP Screener</h1>
+    <!-- Left, not right: the top-right corner is under the camera on a
+         closed iPhone Duo. No button belongs there, on any screen. -->
     <button id="refresh" class="icon-btn" aria-label="Refresh">&#8635;</button>
+    <h1>VCP Screener</h1>
   </div>
   <p id="status" class="status">Loading&hellip;</p>
   <nav class="tabs" id="tabs" role="tablist">
@@ -61,6 +62,7 @@
 <section id="detail" class="sheet" hidden aria-modal="true" role="dialog">
   <div class="sheet-head">
     <button id="back" class="icon-btn" aria-label="Back">&#8592;</button>
+    <button id="d-star" class="icon-btn" aria-label="Star">&#9734;</button>
     <div class="sheet-title">
       <strong id="d-symbol"></strong>
       <span id="d-name"></span>
@@ -69,7 +71,6 @@
       <strong id="d-price"></strong>
       <span id="d-change"></span>
     </div>
-    <button id="d-star" class="icon-btn" aria-label="Star">&#9734;</button>
   </div>
   <div class="sheet-body" id="sheet-body">
     <section class="chart-panel" id="chart-panel">
