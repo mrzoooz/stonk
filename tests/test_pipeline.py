@@ -27,10 +27,14 @@ def screened(tmp_path):
         df["volume"] *= 40
     down_closes = leg(100, 40, 380) + [40.0]
     down = _bars(down_closes, [120_000_000] * len(down_closes), seed=7)
+    # Long gone from its base: still Stage 2, but nothing to buy.
+    ran = build_base(tail=54.9, last=68.0)
+    ran["volume"] *= 40
 
     _seed(store, "TIGHT", tight)
     _seed(store, "WIDE", wide)
     _seed(store, "DOWN", down)
+    _seed(store, "RAN", ran)
 
     bench = benchmark_like(tight["close"])
     _seed(
@@ -49,7 +53,7 @@ def screened(tmp_path):
         "--no-fetch",
         "--cache", str(tmp_path / "prices.sqlite"),
         "--out", str(out),
-        "--symbols", "TIGHT,WIDE,DOWN",
+        "--symbols", "TIGHT,WIDE,DOWN,RAN",
     ]) == 0
     return json.loads((out / "screen.json").read_text()), out
 
@@ -82,10 +86,17 @@ def test_watch_row_explains_why_it_missed(screened):
 def test_series_files_are_written_for_charting(screened):
     data, out = screened
     names = {p.stem for p in (out / "series").glob("*.json")}
-    assert names == {"TIGHT", "WIDE"}
+    assert names == {"TIGHT", "WIDE", "RAN"}
     series = json.loads((out / "series" / "TIGHT.json").read_text())
     assert len(series["c"]) == len(series["d"]) == len(series["ma50"])
     assert series["ma200"][-1] is not None
+
+
+def test_stage2_only_names_get_a_chart_too(screened):
+    data, out = screened
+    row = next(r for r in data["stage2"] if r["symbol"] == "RAN")
+    assert row["has_series"] is True
+    assert len(json.loads((out / "series" / "RAN.json").read_text())["c"]) > 100
 
 
 def test_meta_is_written(screened):

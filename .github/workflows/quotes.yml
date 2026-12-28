@@ -4,14 +4,15 @@ name: Intraday quotes
 #
 # The hourly part is a loop inside one job, not the cron. GitHub starts
 # scheduled runs hours late and drops most of them: asked for one every 5 or
-# 15 minutes, it delivered one or two a day. So two starts are requested, the
-# first early enough to arrive around the open, and whichever is running keeps
-# itself going. A job may last six hours and a session is six and a half, so
+# 15 minutes, it delivered one or two a day. So two starts are requested and
+# whichever is running keeps itself going. Starts asked for at 12:17 and 15:17
+# arrived around 18:50 and 20:40, so the first is requested well before the
+# open; if it does come early it waits for the bell. A job may last six hours and a session is six and a half, so
 # the second queues behind the first and covers the rest of the day.
 on:
   schedule:
+    - cron: "17 8 * * 1-5"
     - cron: "17 12 * * 1-5"
-    - cron: "17 15 * * 1-5"
   workflow_dispatch:
 
 concurrency:

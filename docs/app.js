@@ -358,8 +358,7 @@
     renderStage2(row);
     updateCalc();
 
-    // A name with no stored series (Stage 2 only) gets no chart and no
-    // position-size box - there is no pivot to size against.
+    // A Stage 2 name has a chart but no pivot, so nothing to size against.
     var hasPivot = !!(row.vcp && row.vcp.metrics && row.vcp.metrics.pivot != null);
     el['chart-panel'].hidden = !row.has_series;
     el['calc-card'].hidden = !hasPivot;
@@ -394,6 +393,7 @@
         return {
           index: c.index,
           depth_pct: c.depth_pct,
+          widened: c.widened,
           high_idx: map[Math.min(Math.max(c.high_idx, 0), lastDay)],
           low_idx: map[Math.min(Math.max(c.low_idx, 0), lastDay)]
         };
@@ -406,14 +406,19 @@
     // the part you need to read.
     var total = series.c.length;
     var bars, fitPriceOnly = false;
-    if (state.months === 'base' && contractions.length) {
+    // Without consolidations there is no base to frame: drop that button and
+    // show six months, without touching the saved choice for other stocks.
+    var hasBase = contractions.length > 0;
+    var range = state.months === 'base' && !hasBase ? 6 : state.months;
+    el['range-row'].querySelector('[data-months="base"]').hidden = !hasBase;
+    markActive('range-row', 'months', String(range));
+    if (range === 'base') {
       var firstBar = Math.max(0, contractions[0].high_idx);
       bars = Math.min(total, Math.round((total - firstBar) * 1.4) + 4);
       bars = Math.max(bars, 24);          // never so tight it is unreadable
       fitPriceOnly = true;
     } else {
-      var months = state.months === 'base' ? 6 : state.months;
-      bars = Math.round(months * BARS_PER_MONTH[state.interval]);
+      bars = Math.round(range * BARS_PER_MONTH[state.interval]);
     }
 
     VCPChart.draw(el.chart, series, {
@@ -427,14 +432,16 @@
     });
     renderRSHead(series, bars);
     el['chart-legend'].innerHTML =
-      (state.months === 'base'
+      (range === 'base'
         ? '<span>Base view - scaled to the consolidations, so the longer averages sit off-chart</span>'
         : '') +
       legendItem(VCPChart.COLORS.ma50, '50MA') +
       legendItem(VCPChart.COLORS.ma150, '150MA') +
       legendItem(VCPChart.COLORS.ma200, '200MA') +
-      legendItem(VCPChart.COLORS.pivot, 'Pivot') +
-      legendItem(VCPChart.COLORS.support, 'Support') +
+      (v.pivot != null
+        ? legendItem(VCPChart.COLORS.pivot, 'Pivot') +
+          legendItem(VCPChart.COLORS.support, 'Support')
+        : '') +
       (series.rs
         ? legendItem(VCPChart.COLORS.rsUp, 'RS beating') +
           legendItem(VCPChart.COLORS.rsDown, 'RS lagging') +
@@ -496,7 +503,11 @@
     var depths = cs.map(function (c) { return c.depth_pct.toFixed(1) + '%'; });
     var widened = cs.filter(function (c) { return c.widened; }).length;
     var seq = depths.length ? ' Here they run ' + depths.join(' → ') + '.' : '';
-    out.push('<p><strong>The shaded T bands</strong> are consolidations: each one runs ' +
+    if (!cs.length) {
+      out.push('<p><strong>No T bands, pivot or support</strong> are drawn because this ' +
+        'stock is in a Stage 2 uptrend with no base to buy from: either none has formed ' +
+        'yet, or price has already run well past it.</p>');
+    } else out.push('<p><strong>The shaded T bands</strong> are consolidations: each one runs ' +
       'from a high down to a low that price never traded below again. Their depths ' +
       'indicate how much supply is still coming to market. A sequence that narrows ' +
       'indicates sellers being used up - each dip finds buyers sooner than the last.' +
@@ -510,7 +521,7 @@
     }
 
     // --- the two levels
-    out.push('<p><strong>The red pivot line</strong> is the final consolidation\u2019s high' +
+    if (v.pivot != null) out.push('<p><strong>The red pivot line</strong> is the final consolidation\u2019s high' +
       (v.pivot != null ? ' (' + num(v.pivot) + ')' : '') + ' - the level sellers have ' +
       'repeatedly defended. <strong>The green support line</strong> is that same ' +
       'consolidation\u2019s low' + (v.support != null ? ' (' + num(v.support) + ')' : '') +

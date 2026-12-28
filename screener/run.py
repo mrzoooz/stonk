@@ -176,6 +176,7 @@ def _thin_row(row: dict) -> dict:
         "bucket": row["bucket"],
         "score": row.get("score", 0),
         "rs_rating": row.get("rs_rating"),
+        "has_series": row.get("has_series", False),
         "metrics": {
             k: m.get(k)
             for k in (
@@ -365,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     max_series = int(ocfg.get("max_series", 400))
     series_bars = int(ocfg.get("series_bars", 260))
     written = 0
-    for row in (ready + watch)[:max_series]:
+    for row in (ready + watch + stage_only)[:max_series]:
         df = store.load(row["symbol"], history_days)
         if df.empty:
             continue
