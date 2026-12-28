@@ -15,6 +15,10 @@ on:
         type: boolean
         required: false
         default: false
+      case:
+        description: "Replay the screener day by day on this symbol instead"
+        required: false
+        default: ""
 
 jobs:
   probe:
@@ -26,10 +30,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      - run: python -m tools.case_study
+        if: inputs.case != ''
+        env:
+          CASE_SYMBOL: ${{ inputs.case }}
       - run: python -m tools.probe_sector
         if: inputs.sector
       - run: python tools/probe_live.py
-        if: ${{ !inputs.sector }}
+        if: ${{ !inputs.sector && inputs.case == '' }}
         env:
           PYTHONPATH: .
       - run: python tools/probe_sources.py
