@@ -66,10 +66,12 @@
     <div class="sheet-title">
       <strong id="d-symbol"></strong>
       <span id="d-name"></span>
+      <span id="d-sector" class="wraps"></span>
     </div>
     <div class="sheet-price">
       <strong id="d-price"></strong>
       <span id="d-change"></span>
+      <span id="d-cap" class="cap"></span>
     </div>
   </div>
   <div class="sheet-body" id="sheet-body">
@@ -93,7 +95,6 @@
             <button class="range is-active" data-months="6">6M</button>
             <button class="range" data-months="12">1Y</button>
             <button class="range" data-months="24">2Y</button>
-            <button class="range" data-months="60">5Y</button>
           </div>
           <div class="range-row" id="interval-row" role="group" aria-label="Candle interval">
             <button class="range is-active" data-interval="daily">Daily</button>

@@ -129,45 +129,25 @@ def test_a_stale_symbol_is_dropped(tmp_path):
 
 
 @pytest.mark.parametrize("source_up", [True, False])
-def test_charts_go_back_further_than_the_screen_does(screened, tmp_path, monkeypatch, source_up):
-    """Longer charts must not move a marker or change what was picked."""
-    before, out = screened
-    short = json.loads((out / "series" / "TIGHT.json").read_text())
-    asked = []
-
-    def long_history(symbols, _cfg, _start):
-        asked.extend(symbols)
-        if not source_up:
-            return {}
-        result = {}
-        for sym in symbols:
-            store = PriceStore(tmp_path / "prices.sqlite")
-            df = store.load(sym)
-            store.close()
-            idx = pd.bdate_range(end=df.index[0], periods=301)[:-1]
-            first = df.iloc[0]
-            older = pd.DataFrame({k: float(first[k]) for k in df.columns}, index=idx)
-            result[sym] = pd.concat([older, df])
-        return result
-
-    monkeypatch.setattr(run, "fetch_long", long_history)
+def test_listed_names_say_what_they_do_and_are_worth(screened, tmp_path, monkeypatch, source_up):
+    """And nothing about what was picked depends on that lookup working."""
+    before, _ = screened
+    close = before["ready"][0]["price"]
+    monkeypatch.setattr(run, "fetch_profiles", lambda symbols, _cfg: {
+        s: {"sector": "Cybersecurity", "market_cap": 2e9, "price": close * 2}
+        for s in symbols if s in ("TIGHT", "RAN") and source_up})
     monkeypatch.setattr(run, "update_prices",
                         lambda symbols, *a, **k: {"ok": len(symbols), "empty": 0, "total": len(symbols)})
-    out2 = tmp_path / "out2"
-    assert main(["--cache", str(tmp_path / "prices.sqlite"), "--out", str(out2),
+    out = tmp_path / "out2"
+    assert main(["--cache", str(tmp_path / "prices.sqlite"), "--out", str(out),
                  "--symbols", "TIGHT,WIDE,DOWN,RAN"]) == 0
-    after = json.loads((out2 / "screen.json").read_text())
-    longer = json.loads((out2 / "series" / "TIGHT.json").read_text())
+    after = json.loads((out / "screen.json").read_text())
 
-    # Only charted names, and the benchmark for the RS line.
-    assert set(asked) == {"TIGHT", "WIDE", "RAN", "SPY"}
-    added = 300 if source_up else 0
-    assert len(longer["c"]) == len(short["c"]) + added
-    assert longer["c"][added:] == short["c"]
-    assert longer["rs"][0] is not None and longer["rs"][added:] == short["rs"]
-
-    a, b = before["ready"][0], after["ready"][0]
-    assert a["vcp"]["metrics"] == b["vcp"]["metrics"] and a["score"] == b["score"]
-    for x, y in zip(a["vcp"]["contractions"], b["vcp"]["contractions"], strict=True):
-        assert short["d"][x["high_idx"]] == longer["d"][y["high_idx"]]
-        assert short["d"][x["low_idx"]] == longer["d"][y["low_idx"]]
+    row = after["ready"][0]
+    assert row["vcp"] == before["ready"][0]["vcp"] and row["score"] == before["ready"][0]["score"]
+    assert row["sector"] == ("Cybersecurity" if source_up else None)
+    # Restated at the row's own close; a missing profile is blank, not zero.
+    assert row["market_cap"] == (pytest.approx(1e9, abs=1) if source_up else None)
+    assert after["watch"][0]["sector"] is None and after["watch"][0]["market_cap"] is None
+    ran = next(r for r in after["stage2"] if r["symbol"] == "RAN")
+    assert ran["sector"] == ("Cybersecurity" if source_up else None)

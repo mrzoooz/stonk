@@ -285,10 +285,7 @@ output:
 
   # Series data (for the charts) is written for at most this many names.
   max_series: 400
-  # Five years of sessions, the most the price source serves. Only charted
-  # names need them, so they are fetched for those alone at the end of a scan
-  # and never stored: the screen itself still runs on data.history_days.
-  # If that fetch fails the chart falls back to the stored two years.
-  series_bars: 1260
+  # Two years of sessions, so the weekly chart has ~104 candles to show.
+  series_bars: 520
   # Names that pass Stage 2 but have no valid VCP are still listed, capped here.
   max_stage2_only: 600

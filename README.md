@@ -184,7 +184,7 @@ the way when you want the numbers below it. Each consolidation band is labelled
 with its depth, so the shrinking T1 -> T2 -> T3 sequence is readable without
 cross-referencing the table.
 
-It has two independent controls: **range** (Base / 3M / 6M / 1Y / 2Y / 5Y) and
+It has two independent controls: **range** (Base / 3M / 6M / 1Y / 2Y) and
 **interval** (daily or weekly candles).
 
 **Base** frames the consolidations themselves, and expanding the chart selects
@@ -243,9 +243,10 @@ vcp:
   base_lookback_days: 130  # how far back a base may start
 ```
 
-Market cap is currently off. If you turn it on, note that neither free data
-source provides market cap, so a source for it would need to be wired in first —
-open an issue and it can be added.
+Market cap is currently off as a filter. Each listed name does show its market
+value and what the company does, read from stockanalysis.com's company page at
+the end of a scan (`screener/profile.py`), but only for names already picked.
+Filtering on it would need that lookup for the whole universe first.
 
 ---
 

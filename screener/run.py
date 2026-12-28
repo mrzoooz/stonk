@@ -13,7 +13,7 @@ import math
 import shutil
 import sys
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -23,7 +23,8 @@ from . import indicators as ind
 from . import stage2 as s2mod
 from . import vcp as vcpmod
 from .config import ROOT, load_config
-from .fetch import PriceStore, extend_back, fetch_long, update_prices
+from .fetch import PriceStore, update_prices
+from .profile import fetch_profiles
 from .score import score
 from .universe import build_universe
 
@@ -177,6 +178,8 @@ def _thin_row(row: dict) -> dict:
         "score": row.get("score", 0),
         "rs_rating": row.get("rs_rating"),
         "has_series": row.get("has_series", False),
+        "sector": row.get("sector"),
+        "market_cap": row.get("market_cap"),
         "metrics": {
             k: m.get(k)
             for k in (
@@ -366,30 +369,29 @@ def main(argv: list[str] | None = None) -> int:
     max_series = int(ocfg.get("max_series", 400))
     series_bars = int(ocfg.get("series_bars", 260))
     charted = (ready + watch + stage_only)[:max_series]
-    longer: dict[str, pd.DataFrame] = {}
     if charted and not args.no_fetch:
-        # 252 sessions a year, plus a little for holidays falling awkwardly.
-        since = date.today() - timedelta(days=int(series_bars / 252 * 365.25) + 7)
-        longer = fetch_long([r["symbol"] for r in charted] + [benchmark], cfg, since)
-        log.info("long chart history for %d/%d charted names",
-                 sum(r["symbol"] in longer for r in charted), len(charted))
-    # The RS line needs the benchmark over the same stretch.
-    bench_long = bench_close
-    if not bench_df.empty:
-        bench_long = extend_back(bench_df, longer.get(benchmark))["close"]
+        profiles = fetch_profiles([r["symbol"] for r in charted], cfg)
+        log.info("company profiles for %d/%d charted names", len(profiles), len(charted))
+        for r in charted:
+            found = profiles.get(r["symbol"], {})
+            r["sector"] = found.get("sector")
+            cap = found.get("market_cap")
+            # Restated at the close the row shows, so the two always agree.
+            if cap and found.get("price"):
+                cap *= r["price"] / found["price"]
+            r["market_cap"] = round(cap) if cap else None
     written = 0
     for row in charted:
-        stored = store.load(row["symbol"], history_days)
-        if stored.empty:
+        df = store.load(row["symbol"], history_days)
+        if df.empty:
             continue
-        df = extend_back(stored, longer.get(row["symbol"]))
-        payload_series = _series_payload(df, series_bars, cfg, bench_long)
+        payload_series = _series_payload(df, series_bars, cfg, bench_close)
         (series_dir / f"{row['symbol']}.json").write_text(
             json.dumps(payload_series, separators=(",", ":"))
         )
-        # Contraction indices are positions in the stored history; the chart
-        # gets a longer or shorter one, so count both from the newest bar.
-        offset = len(stored) - len(payload_series["c"])
+        # Contraction indices are positions in the full history; the chart only
+        # receives the tail, so rebase them onto the series that ships with it.
+        offset = len(df) - len(payload_series["c"])
         for c in row.get("vcp", {}).get("contractions", []):
             c["high_idx"] -= offset
             c["low_idx"] -= offset

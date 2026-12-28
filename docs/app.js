@@ -37,7 +37,7 @@
 
   var el = {};
   ['status', 'chart-read', 'sheet-body', 'list', 'empty', 'tabs', 'search', 'sort', 'refresh', 'detail', 'back',
-   'd-symbol', 'd-name', 'd-star', 'chart', 'chart-legend', 'plan', 'd-contractions',
+   'd-symbol', 'd-name', 'd-sector', 'd-cap', 'd-star', 'chart', 'chart-legend', 'plan', 'd-contractions',
    'd-vcp', 'd-stage2', 'acct', 'riskpct', 'calc-out', 'foot-note', 'range-row',
    'chart-wrap', 'calc-card', 'interval-row', 'chart-controls',
    'chart-panel', 'chart-collapse', 'chart-expand', 'chart-body',
@@ -251,7 +251,8 @@
           '<button class="star ' + (isStarred(row.symbol) ? 'on' : '') + '" data-star="' + row.symbol +
             '" aria-label="Star">' + (isStarred(row.symbol) ? '★' : '☆') + '</button>' +
         '</div>' +
-        '<p class="name">' + escapeHTML(row.name || '') + '</p>' +
+        '<p class="name">' + escapeHTML(row.name || '') +
+          (row.sector ? '<br>Sector: ' + escapeHTML(row.sector) : '') + '</p>' +
         '<div class="metrics">' + metrics.map(function (x) {
           return '<div class="metric"><div class="k">' + x[0] + '</div>' +
                  '<div class="v ' + x[2] + '">' + x[1] + '</div></div>';
@@ -260,6 +261,12 @@
         (row.bucket !== 'ready' && (row.vcp_reason || (row.vcp && row.vcp.reason))
           ? '<p class="reason">' + escapeHTML(row.vcp_reason || row.vcp.reason) + '</p>' : '') +
       '</article>';
+  }
+
+  function bigMoney(x) {
+    var unit = x >= 999.5e9 ? [1e12, 'T'] : x >= 999.5e6 ? [1e9, 'B'] : [1e6, 'M'];
+    var v = x / unit[0];
+    return '$' + v.toFixed(unit[1] === 'T' ? 2 : v >= 99.95 || unit[1] === 'M' ? 0 : 1) + unit[1];
   }
 
   function escapeHTML(s) {
@@ -329,6 +336,7 @@
     state.current = row;
     el['d-symbol'].textContent = row.symbol;
     el['d-name'].textContent = row.name || row.exchange || '';
+    el['d-sector'].textContent = row.sector ? 'Sector: ' + row.sector : '';
 
     // Price stays in the header so it is still on screen once you scroll down
     // to the plan and the checklists.
@@ -336,6 +344,9 @@
     var shown = q ? q.price : row.price;
     var chg = q && q.change_pct != null ? q.change_pct : row.change_pct;
     el['d-price'].textContent = num(shown);
+    // Saved at the last close; moves with the price between scans.
+    el['d-cap'].textContent = row.market_cap
+      ? 'Mkt cap ' + bigMoney(row.market_cap * (row.price ? shown / row.price : 1)) : '';
     var v0 = (row.vcp && row.vcp.metrics) || {};
     var parts = [];
     if (chg != null && !isNaN(chg)) parts.push((chg >= 0 ? '+' : '') + chg.toFixed(2) + '%');
@@ -1111,7 +1122,10 @@
   try {
     var chartPref = JSON.parse(localStorage.getItem(CHART_KEY) || 'null');
     if (chartPref) {
-      if (chartPref.months) state.months = chartPref.months;
+      // Only a range that still has a button.
+      if (el['range-row'].querySelector('[data-months="' + chartPref.months + '"]')) {
+        state.months = chartPref.months;
+      }
       if (chartPref.interval) state.interval = chartPref.interval;
       markActive('range-row', 'months', String(state.months));
       markActive('interval-row', 'interval', state.interval);
