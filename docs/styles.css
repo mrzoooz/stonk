@@ -158,14 +158,10 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 
 .chart-panel { margin-bottom: 12px; }
 .chart-head { display: flex; align-items: center; margin-bottom: 8px; }
-.chart-collapse {
-  background: none; border: 0; color: var(--muted); cursor: pointer;
-  font: 600 12px/1 -apple-system, sans-serif; letter-spacing: .6px;
-  text-transform: uppercase; padding: 6px 2px; display: flex; align-items: center; gap: 6px;
+.chart-title {
+  color: var(--muted); font: 600 12px/1 -apple-system, sans-serif; letter-spacing: .6px;
+  text-transform: uppercase; padding: 6px 2px;
 }
-.chart-collapse .chev { transition: transform .15s ease; font-size: 11px; }
-.chart-panel.is-collapsed .chart-collapse .chev { transform: rotate(-90deg); }
-.chart-panel.is-collapsed .chart-body { display: none; }
 /* First in the row, and bigger, so it can be hit where it closes the full-screen
    chart too: that puts it at the top of the screen. */
 #chart-expand { order: -1; margin-right: 10px; }

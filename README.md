@@ -179,8 +179,7 @@ pivot and stop lines), the trade plan, a position-size calculator, the
 contraction table, and the full pass/fail checklist for both engines.
 
 The chart can be **expanded** to fill the screen in place (no new tab, no
-navigation - Escape or the close button returns you) and **collapsed** out of
-the way when you want the numbers below it. Each consolidation band is labelled
+navigation - Escape or the close button returns you). Each consolidation band is labelled
 with its depth, so the shrinking T1 -> T2 -> T3 sequence is readable without
 cross-referencing the table.
 

@@ -24,7 +24,6 @@
     current: null,
     months: 6,
     interval: 'daily',
-    collapsed: false,
     expanded: false,
     hideMissed: true,
     earlyOnly: false,
@@ -40,7 +39,7 @@
    'd-symbol', 'd-name', 'd-sector', 'd-cap', 'd-star', 'chart', 'chart-legend', 'plan', 'd-contractions',
    'd-vcp', 'd-stage2', 'acct', 'riskpct', 'calc-out', 'foot-note', 'range-row',
    'chart-wrap', 'calc-card', 'interval-row', 'chart-controls',
-   'chart-panel', 'chart-collapse', 'chart-expand', 'chart-body',
+   'chart-panel', 'chart-expand', 'chart-body',
    'd-price', 'd-change', 'chart-price', 'chart-title',
    'hide-missed', 'hide-missed-wrap', 'early-only', 'early-only-wrap',
    'rs-head', 'rs-title', 'rs-state', 'rs-rating', 'rs-explain', 'rs-explain-body'
@@ -695,15 +694,6 @@
       (age ? ' · prices ' + age : '');
   }
 
-  function setCollapsed(on) {
-    state.collapsed = on;
-    el['chart-panel'].classList.toggle('is-collapsed', on);
-    el['chart-collapse'].setAttribute('aria-expanded', String(!on));
-    if (on && state.expanded) setExpanded(false);
-    saveChartPrefs();
-    if (!on) drawChart();
-  }
-
   function setExpanded(on) {
     var hasBase = !!(state.current && state.current.vcp &&
                      (state.current.vcp.contractions || []).length);
@@ -726,7 +716,7 @@
   function saveChartPrefs() {
     try {
       localStorage.setItem(CHART_KEY, JSON.stringify({
-        months: state.months, interval: state.interval, collapsed: state.collapsed
+        months: state.months, interval: state.interval
       }));
     } catch (e) {}
   }
@@ -1101,7 +1091,6 @@
     return b.dataset.months === 'base' ? 'base' : parseFloat(b.dataset.months);
   });
   wireChartControls('interval-row', 'interval', function (b) { return b.dataset.interval; });
-  el['chart-collapse'].addEventListener('click', function () { setCollapsed(!state.collapsed); });
   el['chart-expand'].addEventListener('click', function () { setExpanded(!state.expanded); });
 
   [el.acct, el.riskpct].forEach(function (input) {
@@ -1129,11 +1118,6 @@
       if (chartPref.interval) state.interval = chartPref.interval;
       markActive('range-row', 'months', String(state.months));
       markActive('interval-row', 'interval', state.interval);
-      if (chartPref.collapsed) {
-        state.collapsed = true;
-        el['chart-panel'].classList.add('is-collapsed');
-        el['chart-collapse'].setAttribute('aria-expanded', 'false');
-      }
     }
   } catch (e) {}
 
