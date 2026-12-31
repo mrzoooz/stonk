@@ -476,7 +476,8 @@
           depth_pct: c.depth_pct,
           widened: c.widened,
           high_idx: map[Math.min(Math.max(c.high_idx, 0), lastDay)],
-          low_idx: map[Math.min(Math.max(c.low_idx, 0), lastDay)]
+          low_idx: map[Math.min(Math.max(c.low_idx, 0), lastDay)],
+          end_idx: map[Math.min(Math.max(c.end_idx == null ? c.low_idx : c.end_idx, 0), lastDay)]
         };
       });
       if (now) {
@@ -613,7 +614,8 @@
         'stock is in a Stage 2 uptrend with no base to buy from: either none has formed ' +
         'yet, or price has already run well past it.</p>');
     } else out.push('<p><strong>The shaded T bands</strong> are consolidations: each one runs ' +
-      'from a high down to a low that price never traded below again. Their depths ' +
+      'from its high until price trades above that high again. The low in between is one ' +
+      'price never traded below again. Their depths ' +
       'indicate how much supply is still coming to market. A sequence that narrows ' +
       'indicates sellers being used up - each dip finds buyers sooner than the last.' +
       seq + '</p>');
@@ -903,7 +905,7 @@
     var cs = (row.vcp && row.vcp.contractions) || [];
     if (!cs.length) { el['d-contractions'].innerHTML = '<p class="plan-note">No consolidation cycles detected.</p>'; return; }
     el['d-contractions'].innerHTML =
-      '<table class="t"><thead><tr><th>T</th><th>High</th><th>Low</th><th>Depth</th><th>Bars</th><th>Avg vol</th></tr></thead><tbody>' +
+      '<table class="t"><thead><tr><th>T</th><th>High</th><th>Low</th><th>Depth</th><th>Days</th><th>Avg vol</th></tr></thead><tbody>' +
       cs.map(function (c) {
         // A T deeper than the one before it loosened the base; flag it in the
         // table as well as on the chart so the sequence reads honestly.
@@ -940,7 +942,7 @@
            + (v.recent_volume_vs_50d != null
               ? ' (last 5d ' + v.recent_volume_vs_50d.toFixed(2) + '×)' : '')],
       ['Support has held', v.bars_since_support != null && v.bars_since_support >= 3,
-       (v.bars_since_support || 0) + ' bars since the low'],
+       (v.bars_since_support || 0) + ' days since the low'],
       ['Risk at or under ' + pct(cfg.max_risk_pct, 0),
        v.risk_pct != null && v.risk_pct <= (cfg.max_risk_pct || 8),
        pct(v.risk_pct) + (v.risk_pct != null && v.risk_pct > limits().okRisk

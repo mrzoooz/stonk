@@ -121,6 +121,11 @@ its holding low at B: A is "a mid-decline rest", and the whole stretch is a
 single consolidation whose low is B. That falls straight out of the rule above -
 A is not the minimum of what follows it, so it never qualifies.
 
+A T is the **whole** stretch from its high until price trades above that high
+again, not just the fall to its low. Its length (`vcp.min_swing_bars`) and its
+volume are measured over all of it; the high day's own volume is left out,
+because it belongs to the rise that made the high.
+
 What the screen then verifies is that the pattern is genuinely *contracting*:
 
 - each T is narrower than the one before it (`vcp.contraction_shrink_factor`).
@@ -132,7 +137,7 @@ What the screen then verifies is that the pattern is genuinely *contracting*:
 - average volume falls from each T to the next (`vcp.require_volume_contraction`)
 - the final T is tight — within `vcp.final_depth_min_pct`–`final_depth_max_pct`
 - volume has dried up: the **final contraction's own** average volume is under
-  85% of the 50-day average as it stood at that contraction's low
+  85% of the 50-day average as it stood on that contraction's last day
   (`vcp.dryup_ratio`)
 - the first contraction is under 50% deep (`vcp.max_first_depth_pct`) - a fall
   beyond that says stage 4 has not finished and this is not a base

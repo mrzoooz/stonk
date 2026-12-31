@@ -116,8 +116,10 @@ vcp:
   # How far back to look for the base.
   base_lookback_days: 130
 
-  # Swing detection. A swing is confirmed once price reverses this far off an
-  # extreme, and swings must be at least min_swing_bars apart.
+  # The shortest a T may be, counting the whole of it: from its high until
+  # price trades above that high again. Counting only the fall to its low
+  # skipped Ts that drop fast and then go sideways, such as EXTR's in December
+  # 2026, and could put support at a later, higher low than the real one.
   zigzag_pct: 3.0
   min_swing_bars: 5
 
@@ -213,7 +215,8 @@ vcp:
   volume_shrink_factor: 1.0
 
   # Volume dry-up in the final consolidation: that contraction's own average
-  # volume against the 50-day average as it stood at the contraction's low.
+  # volume, from the day after its high to its last day, against the 50-day
+  # average as it stood on that last day.
   # Measured over the contraction rather than the trailing sessions, so a
   # breakout's volume surge cannot destroy the reading.
   dryup_ratio: 0.85

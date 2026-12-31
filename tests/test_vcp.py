@@ -1,4 +1,6 @@
+import pandas as pd
 import pytest
+from pathlib import Path
 
 from screener import vcp
 from screener.config import load_config
@@ -748,3 +750,42 @@ def test_a_dip_inside_the_previous_range_is_not_a_new_contraction():
     # With the rule off, the midpoint rest comes back as a third contraction.
     loose = _walk_cycles(h, l, v, d, 0, len(h) - 1, 5, 3, 3.0, False)
     assert len(loose) > len(got)
+
+
+# --- a T is its whole period, not just the fall -----------------------------
+
+def _extr(until):
+    df = pd.read_csv(Path(__file__).parent / "data" / "extr.csv", parse_dates=["date"], index_col="date")
+    df["volume"] = df.pop("volume_k") * 1e3
+    return df[:until]
+
+
+def test_a_quick_fall_that_then_goes_sideways_is_a_t():
+    """EXTR fell for two days from 34.28, then sat in that range until 12/29."""
+    last = vcp.detect(_extr("2026-12-30"), CFG).contractions[-1]
+    assert (last.index, last.high_date, last.low_date) == (2, "2026-12-18", "2026-12-22")
+    assert (last.high, last.low, last.bars) == (34.28, 32.10, 6)
+
+
+def test_a_t_ends_the_day_before_price_breaks_its_high():
+    df = _extr("2026-12-30")
+    last = vcp.detect(df, CFG).contractions[-1]
+    assert str(df.index[last.end_idx])[:10] == "2026-12-28"
+    assert df["high"].iloc[last.end_idx + 1] > last.high
+
+
+def test_the_high_days_own_volume_is_not_part_of_the_dry_up():
+    """12/18 traded 2.8x normal making the high; the days after it were quiet."""
+    df = _extr("2026-12-30")
+    res = vcp.detect(df, CFG)
+    last = res.contractions[-1]
+    assert last.avg_volume == pytest.approx(df["volume"].iloc[last.high_idx + 1:last.end_idx + 1].mean())
+    assert res.metrics["volume_dryup_ratio"] < CFG["vcp"]["dryup_ratio"]
+
+
+def test_support_is_the_lowest_price_even_when_the_fall_was_quick():
+    """The old count could skip a fast low and settle on a later, higher one."""
+    df = build_base()
+    res = vcp.detect(df, CFG)
+    for c in res.contractions:
+        assert c.low == pytest.approx(df["low"].iloc[c.high_idx + 1:c.end_idx + 1].min())

@@ -395,6 +395,7 @@ def main(argv: list[str] | None = None) -> int:
         for c in row.get("vcp", {}).get("contractions", []):
             c["high_idx"] -= offset
             c["low_idx"] -= offset
+            c["end_idx"] -= offset
         row["has_series"] = True
         written += 1
 

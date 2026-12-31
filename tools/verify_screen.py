@@ -70,6 +70,11 @@ def check(df, res, cfg) -> list[str]:
     for i in range(len(run)):
         if run[i].high_idx >= run[i].low_idx:
             bad.append(f"T{run[i].index} high is not before its low")
+        after = highs[run[i].low_idx + 1:run[i].end_idx + 1]
+        if run[i].end_idx < run[i].low_idx or (after.size and float(np.max(after)) > run[i].high + 1e-6):
+            bad.append(f"T{run[i].index} runs past the day price broke its high")
+        if run[i].end_idx + 1 < n and highs[run[i].end_idx + 1] <= run[i].high:
+            bad.append(f"T{run[i].index} ends before price broke its high")
         if i and run[i].high_idx <= run[i - 1].low_idx:
             bad.append(f"T{run[i].index} starts before the previous one ended")
 

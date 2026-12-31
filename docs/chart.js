@@ -271,7 +271,8 @@
     // --- shade each contraction so the tightening is visible at a glance
     var labels = [];
     (opts.contractions || []).forEach(function (c, idx) {
-      var a = c.high_idx - from, b = c.low_idx - from;
+      // The whole T: from its high until price next traded above it.
+      var a = c.high_idx - from, b = (c.end_idx == null ? c.low_idx : c.end_idx) - from;
       if (b < 0 || a >= n) return;
       var x0 = Math.max(padL + slot * (a - shift), padL);
       var x1 = Math.min(padL + slot * (b + 1 - shift), padL + plotW);

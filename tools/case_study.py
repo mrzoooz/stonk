@@ -57,7 +57,7 @@ def main() -> int:
     v, n = cfg["vcp"], len(df)
     floor = max(float(v["min_contraction_depth_pct"]),
                 ind.atr_pct(df) * float(v["min_contraction_atr_mult"]))
-    print(f"=== now: a T needs {floor:.1f}%+ depth, {v['min_swing_bars']}+ sessions high to low, "
+    print(f"=== now: a T needs {floor:.1f}%+ depth, {v['min_swing_bars']}+ sessions in all, "
           f"a low held {v['min_bars_since_final_low']}+ sessions, and a high above the last T's")
     arrs = [df[k].to_numpy(float) for k in ("high", "low", "volume")]
     days = [f"{d:%Y-%m-%d}" for d in df.index]

@@ -35,18 +35,14 @@ def variant(**kw):
 
 
 # name -> (config, which up-week rule)
-W = dict(vcp__whole_period=True)
 VARIANTS = {
     "today's rules": (variant(), "52"),
-    "time whole T, volume of fall": (variant(**W), "52"),
-    "whole T, whole volume": (variant(**W, vcp__volume_from="whole", vcp__volume_baseline="end"), "52"),
-    "  volume after high day": (variant(**W, vcp__volume_from="after_high", vcp__volume_baseline="end"), "52"),
-    "  whole vs 50d before T": (variant(**W, vcp__volume_from="whole", vcp__volume_baseline="before"), "52"),
-    "  after high vs before T": (variant(**W, vcp__volume_from="after_high", vcp__volume_baseline="before"), "52"),
-    "  same + floor 1.25 ATR": (variant(**W, vcp__volume_from="after_high", vcp__volume_baseline="before",
-                                        vcp__min_contraction_atr_mult=1.25), "52"),
-    "  same + floor 1.0 ATR": (variant(**W, vcp__volume_from="after_high", vcp__volume_baseline="before",
-                                       vcp__min_contraction_atr_mult=1.0), "52"),
+    "up weeks over 26 not 52": (variant(), "26"),
+    "noise floor 1.25 ATR": (variant(vcp__min_contraction_atr_mult=1.25), "52"),
+    "noise floor 1.0 ATR": (variant(vcp__min_contraction_atr_mult=1.0), "52"),
+    "risk up to 10%": (variant(risk__max_risk_pct=10.0, vcp__final_depth_max_pct=10.0), "52"),
+    "no dry-up rule": (variant(vcp__dryup_ratio=99.0), "52"),
+    "3-day Ts": (variant(vcp__min_swing_bars=3), "52"),
 }
 
 
