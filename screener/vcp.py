@@ -79,6 +79,8 @@ class VCPResult:
     metrics: dict[str, Any] = field(default_factory=dict)
     # Every consolidation the walk found, selected or not. Not published - it
     # exists so the verifier can re-check what the selection stepped over.
+    # Which required rules it missed, by name; the prose is in `reason`.
+    missed: list[str] = field(default_factory=list)
     raw_cycles: list[Contraction] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -86,6 +88,7 @@ class VCPResult:
             "passed": self.passed,
             "status": self.status,
             "reason": self.reason,
+            "missed": self.missed,
             "contractions": [c.as_dict() for c in self.contractions],
             "metrics": self.metrics,
         }
@@ -372,38 +375,41 @@ def detect(df: pd.DataFrame, cfg: dict) -> VCPResult:
 
     # --- validation -------------------------------------------------------
     fails: list[str] = []
+    missed: list[str] = []
+
+    def miss(rule: str, why: str) -> None:
+        missed.append(rule)
+        fails.append(why)
+
     if len(run) < int(v.get("min_contractions", 2)):
-        fails.append(
-            f"only {len(run)} contraction(s), need {int(v.get('min_contractions', 2))}"
-        )
+        miss("contractions",
+             f"only {len(run)} contraction(s), need {int(v.get('min_contractions', 2))}")
     if first.depth_pct > float(v.get("max_first_depth_pct", 50.0)):
-        fails.append(
-            f"T1 too deep ({first.depth_pct:.1f}%) - a fall past "
-            f"{float(v.get('max_first_depth_pct', 50.0)):.0f}% means stage 4 has not finished"
-        )
+        miss("first_depth",
+             f"T1 too deep ({first.depth_pct:.1f}%) - a fall past "
+             f"{float(v.get('max_first_depth_pct', 50.0)):.0f}% means stage 4 has not finished")
 
     # A base that has barely formed carries no information, and its measured
     # move is degenerate because the base has almost no depth to project.
     min_bars = int(v.get("min_base_bars", 20))
     if metrics["base_length_bars"] < min_bars:
-        fails.append(
-            f"base only {metrics['base_length_bars']} sessions, need {min_bars}"
-        )
+        miss("base_length",
+             f"base only {metrics['base_length_bars']} sessions, need {min_bars}")
     lo_f = float(v.get("final_depth_min_pct", 2.0))
     hi_f = float(v.get("final_depth_max_pct", 12.0))
     if not (lo_f <= final.depth_pct <= hi_f):
-        fails.append(f"final T {final.depth_pct:.1f}% outside {lo_f:g}-{hi_f:g}%")
+        miss("final_depth", f"final T {final.depth_pct:.1f}% outside {lo_f:g}-{hi_f:g}%")
     if np.isfinite(dryup) and dryup > float(v.get("dryup_ratio", 0.85)):
-        fails.append(f"final T volume {dryup:.2f}x its 50d average, no dry-up")
+        miss("dry_up", f"final T volume {dryup:.2f}x its 50d average, no dry-up")
     if price <= support:
-        fails.append("price has broken the support line")
+        miss("support", "price has broken the support line")
 
     max_risk = float(risk_cfg.get("max_risk_pct", 5.0))
     if not np.isfinite(risk_pct) or risk_pct > max_risk:
-        fails.append(f"risk {risk_pct:.1f}% above {max_risk:g}% ceiling")
+        miss("risk", f"risk {risk_pct:.1f}% above {max_risk:g}% ceiling")
     min_rr = float(risk_cfg.get("min_reward_risk", 3.0))
     if not np.isfinite(rr) or rr < min_rr:
-        fails.append(f"reward:risk {rr:.1f} below {min_rr:g}")
+        miss("reward_risk", f"reward:risk {rr:.1f} below {min_rr:g}")
 
     # --- where in the pattern are we? ------------------------------------
     #
@@ -489,11 +495,10 @@ def detect(df: pd.DataFrame, cfg: dict) -> VCPResult:
     ]
 
     if status == "broke_out":
-        fails.append(
-            f"pivot already broken (high {high_since_support:.2f} vs pivot {pivot:.2f})"
-        )
+        miss("pivot_unbroken",
+             f"pivot already broken (high {high_since_support:.2f} vs pivot {pivot:.2f})")
     elif status in ("extended", "forming"):
-        fails.append(f"price {dist_pct:+.1f}% from pivot ({status})")
+        miss("near_pivot", f"price {dist_pct:+.1f}% from pivot ({status})")
 
     return VCPResult(
         passed=not fails,
@@ -501,6 +506,7 @@ def detect(df: pd.DataFrame, cfg: dict) -> VCPResult:
         reason="; ".join(fails),
         contractions=run,
         metrics=metrics,
+        missed=missed,
         raw_cycles=cycles,
     )
 

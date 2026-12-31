@@ -1,6 +1,6 @@
 """Would a rule change have helped? Replays the screen over the cached history.
 
-Every stock, every other session, judged only on bars up to that day, then
+Every stock, every session, judged only on bars up to that day, then
 followed forward: bought at the pivot if it trades there within 10 sessions
 (never more than 5% above it), sold at the stop, at +20%, or after 40 sessions.
 
@@ -35,14 +35,33 @@ def variant(**kw):
 
 
 # name -> (config, which up-week rule)
+def tier(soft=(), most=9, risk=8.0, rr=0.0, dry=9.0):
+    """Names missing only `soft` rules, at most `most` of them."""
+    def ok(res):
+        m = res.metrics
+        return (res.status == "actionable" and set(res.missed) <= set(soft) and len(res.missed) <= most
+                and m["risk_pct"] <= risk and (m["reward_risk"] or 0) >= rr
+                and (m["volume_dryup_ratio"] or 0) <= dry)
+    return ok
+
+
+NOLIMIT = variant(vcp__min_swing_bars=1)
+WIDE = variant(vcp__min_swing_bars=1, risk__max_risk_pct=10.0, vcp__final_depth_max_pct=10.0)
+SOFT = ("dry_up", "base_length", "first_depth")
+# name -> (config, which names it keeps)
 VARIANTS = {
-    "today's rules": (variant(), "52"),
-    "up weeks over 26 not 52": (variant(), "26"),
-    "noise floor 1.25 ATR": (variant(vcp__min_contraction_atr_mult=1.25), "52"),
-    "noise floor 1.0 ATR": (variant(vcp__min_contraction_atr_mult=1.0), "52"),
-    "risk up to 10%": (variant(risk__max_risk_pct=10.0, vcp__final_depth_max_pct=10.0), "52"),
-    "no dry-up rule": (variant(vcp__dryup_ratio=99.0), "52"),
-    "3-day Ts": (variant(vcp__min_swing_bars=3), "52"),
+    "today's rules": (variant(), tier()),
+    "no 5-day limit": (NOLIMIT, tier()),
+    "may miss: dry-up": (NOLIMIT, tier(["dry_up"])),
+    "  dry-up, but under 1.0x": (NOLIMIT, tier(["dry_up"], dry=1.0)),
+    "may miss: base length": (NOLIMIT, tier(["base_length"])),
+    "may miss: T1 depth": (NOLIMIT, tier(["first_depth"])),
+    "may miss: R:R, 1.5+": (NOLIMIT, tier(["reward_risk"], rr=1.5)),
+    "may miss: R:R, any": (NOLIMIT, tier(["reward_risk"])),
+    "may miss: 2 Ts (+R:R)": (NOLIMIT, tier(["contractions", "reward_risk"])),
+    "risk up to 10%": (WIDE, tier(risk=10.0)),
+    "any 2 of volume/length/T1": (NOLIMIT, tier(SOFT, 2)),
+    "  same + R:R 1.5+": (NOLIMIT, tier(SOFT + ("reward_risk",), 2, rr=1.5)),
 }
 
 
@@ -106,7 +125,7 @@ def study(symbols):
                             break
                     gaps.append((sym, str(df.index[i])[:10], (out / entry - 1) * 100,
                                  (out - entry) / (entry - stop), (entry - stop) / entry * 100, bool(ok[i])))
-            if not ok[i] or i % 2:
+            if not ok[i]:
                 continue
             past = df.iloc[: i + 1]
             if not ind.beta(past["close"], spy[spy.index <= df.index[i]], 252) >= 1:
@@ -121,11 +140,14 @@ def study(symbols):
             j = min(i + HOLD, len(df) - 1)
             stat["fwd n"] += 1
             stat["fwd sum"] += (cl[j] / cl[i] - 1) * 100
-            for name, (cfg, rule) in VARIANTS.items():
-                if not weeks[rule]:
-                    continue
-                res = vcp.detect(past, cfg)
-                if not res.passed:
+            if not weeks["52"]:
+                continue
+            seen_cfg = {}
+            for name, (cfg, keep) in VARIANTS.items():
+                if id(cfg) not in seen_cfg:
+                    seen_cfg[id(cfg)] = vcp.detect(past, cfg)
+                res = seen_cfg[id(cfg)]
+                if not res.contractions or not keep(res):
                     continue
                 key = (sym, res.metrics["pivot_date"])
                 if key in seen[name]:
@@ -167,7 +189,7 @@ def main():
           f"{100 * stat['atr so high Ready is impossible'] / n:.0f}%")
     print(f"any stage 2 stock held 40 sessions: {stat['fwd sum'] / stat['fwd n']:+.1f}%; "
           f"SPY {((spy.shift(-40) / spy - 1).iloc[259:].mean()) * 100:+.1f}%")
-    base = {(p[1], p[6]) for p in picks if p[0] == "today's rules"}
+    base = {(p[1], p[6]) for p in picks if p[0] == "no 5-day limit"}
     for name in VARIANTS:
         mine = [p for p in picks if p[0] == name]
         print(line(name, len(mine), [p[5] for p in mine if p[5]]))
