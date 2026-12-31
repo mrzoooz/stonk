@@ -11,7 +11,7 @@
     pivot: '#ef4444', support: '#22c55e',
     rsUp: '#3b82f6', rsDown: '#a855f7', rsMa: '#f59e0b',
     grid: '#24303d', text: '#8b9bb0', volUp: '#1f6f3f', volDown: '#7f2b2b',
-    warn: '#f59e0b', depth: '#ffffff'
+    warn: '#f59e0b', depth: '#ffffff', now: '#f0abfc'
   };
 
   function niceTicks(min, max, count) {
@@ -285,6 +285,20 @@
       labels.push({ mid: (x0 + x1) / 2, c: c });
     });
 
+    // --- the T in progress: boxed from its high to its low, through today
+    var now = opts.now, nowBox = null;
+    if (now && now.low != null && now.end_idx >= from && now.high_idx < end) {
+      var bx0 = Math.max(padL + slot * (now.high_idx - from - shift), padL + 1);
+      var bx1 = Math.min(padL + slot * (now.end_idx + 1 - from - shift), padL + plotW - 1);
+      if (bx1 > bx0) nowBox = { x: bx0, w: Math.max(bx1 - bx0, 2), top: y(now.high), bottom: y(now.low) };
+    }
+    if (nowBox) {
+      clipTo(priceTop, priceH);
+      ctx.fillStyle = 'rgba(240,171,252,.10)';
+      ctx.fillRect(nowBox.x, nowBox.top, nowBox.w, Math.max(nowBox.bottom - nowBox.top, 1));
+      ctx.restore();
+    }
+
     // --- volume pane
     var vMax = 0;
     for (var k = 0; k < n; k++) if (vols[k] > vMax) vMax = vols[k];
@@ -344,6 +358,26 @@
     }
     level(opts.pivot, COLORS.pivot, 'PIVOT ' + fmtPrice(opts.pivot || 0));
     level(opts.support, COLORS.support, 'SUPPORT ' + fmtPrice(opts.support || 0));
+
+    if (nowBox) {
+      clipTo(priceTop, priceH);
+      ctx.strokeStyle = COLORS.now; ctx.lineWidth = 1.25;
+      ctx.strokeRect(nowBox.x, nowBox.top, nowBox.w, Math.max(nowBox.bottom - nowBox.top, 1));
+      ctx.restore();
+      ctx.font = 'bold 10px -apple-system, sans-serif';
+      var nowText = 'Now ' + now.depth_pct.toFixed(1) + '%';
+      var nw = ctx.measureText(nowText).width + 10;
+      var nx = Math.min(Math.max(nowBox.x + nowBox.w / 2 - nw / 2, padL), padL + plotW - nw);
+      // Just under the box, or just inside it when the box reaches the floor.
+      var ny = nowBox.bottom + 4;
+      if (ny + 15 > priceTop + priceH) ny = Math.min(nowBox.bottom, priceTop + priceH) - 18;
+      if (nowBox.bottom > priceTop && nowBox.top < priceTop + priceH) {
+        ctx.fillStyle = 'rgba(11,15,20,.92)';
+        roundRect(ctx, nx, ny, nw, 15, 4); ctx.fill();
+        ctx.fillStyle = COLORS.now; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(nowText, nx + nw / 2, ny + 8);
+      }
+    }
 
     // --- contraction labels, painted last so nothing crosses them
     var lastLabelRight = -Infinity, labelRow = 0;
@@ -582,5 +616,28 @@
     }, { passive: false });
   }
 
-  global.VCPChart = { draw: draw, interact: interact, clampView: clampView, fmtPrice: fmtPrice, COLORS: COLORS, aggregateWeekly: aggregateWeekly };
+  /* The T price is in right now: from the highest high down to the lowest price
+     since. Only a new high ends it, the same "must exceed" rule the scan uses,
+     but with no minimum size or length, so it shows a T the scan skipped or has
+     not counted yet. `price` is the hourly quote, which can stretch or end it. */
+  function currentT(series, contractions, price) {
+    var h = series.h, l = series.l, last = h.length - 1;
+    var fin = contractions && contractions.length ? contractions[contractions.length - 1] : null;
+    if (last < 1) return null;
+    var hi = fin ? Math.min(Math.max(fin.high_idx, 0), last) : Math.max(0, last - 129);
+    for (var i = hi + 1; i <= last; i++) if (h[i] > h[hi]) hi = i;
+    var out = { high_idx: hi, high: h[hi], end_idx: last };
+    if (price != null && price > h[hi]) { out.over = 'live'; return out; }
+    if (hi === last) { out.over = 'high'; return out; }
+    var lo = hi + 1;
+    for (var j = lo + 1; j <= last; j++) if (l[j] < l[lo]) lo = j;
+    out.low_idx = lo; out.low = l[lo];
+    if (price != null && price < out.low) { out.low = price; out.low_idx = last; out.live_low = true; }
+    out.depth_pct = (out.high - out.low) / out.high * 100;
+    out.days = last - hi;
+    out.index = fin && hi === fin.high_idx ? fin.index : null;
+    return out;
+  }
+
+  global.VCPChart = { draw: draw, currentT: currentT, interact: interact, clampView: clampView, fmtPrice: fmtPrice, COLORS: COLORS, aggregateWeekly: aggregateWeekly };
 })(window);

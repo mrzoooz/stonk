@@ -35,7 +35,7 @@
   var BARS_PER_MONTH = { daily: 21.7, weekly: 4.35 };
 
   var el = {};
-  ['status', 'chart-read', 'sheet-body', 'list', 'empty', 'tabs', 'search', 'sort', 'refresh', 'detail', 'back',
+  ['status', 'chart-read', 't-now', 'sheet-body', 'list', 'empty', 'tabs', 'search', 'sort', 'refresh', 'detail', 'back',
    'd-symbol', 'd-name', 'd-sector', 'd-cap', 'd-star', 'chart', 'chart-legend', 'plan', 'd-contractions',
    'd-vcp', 'd-stage2', 'acct', 'riskpct', 'calc-out', 'foot-note', 'range-row',
    'chart-wrap', 'calc-card', 'interval-row', 'chart-controls',
@@ -461,6 +461,9 @@
     // Indices in the payload are already rebased onto the daily series.
     var contractions = (row.vcp && row.vcp.contractions) || [];
     var series = row._series;
+    var liveQ = quoteFor(row.symbol);
+    var now = VCPChart.currentT(series, contractions, liveQ ? liveQ.price : null);
+    renderNow(now, series, liveQ ? liveQ.price : row.price);
 
     if (state.interval === 'weekly') {
       if (!row._weekly) row._weekly = VCPChart.aggregateWeekly(row._series);
@@ -476,6 +479,10 @@
           low_idx: map[Math.min(Math.max(c.low_idx, 0), lastDay)]
         };
       });
+      if (now) {
+        now.high_idx = map[now.high_idx];
+        now.end_idx = map[now.end_idx];
+      }
       series = row._weekly;
     }
 
@@ -502,7 +509,8 @@
     chart.now = {
       series: series,
       fitPriceOnly: fitPriceOnly,
-      opts: { bars: bars, pivot: v.pivot, support: v.support, contractions: contractions }
+      opts: { bars: bars, pivot: v.pivot, support: v.support,
+              contractions: contractions, now: now }
     };
     paintChart();
     renderRSHead(series, bars);
@@ -517,6 +525,7 @@
         ? legendItem(VCPChart.COLORS.pivot, 'Pivot') +
           legendItem(VCPChart.COLORS.support, 'Support')
         : '') +
+      (now && now.low != null ? legendItem(VCPChart.COLORS.now, 'Current T') : '') +
       (series.rs
         ? legendItem(VCPChart.COLORS.rsUp, 'RS beating') +
           legendItem(VCPChart.COLORS.rsDown, 'RS lagging') +
@@ -569,6 +578,27 @@
      set of instructions. It reads off this stock's own numbers so the
      description is of the chart in front of you rather than of VCPs in
      general. */
+  /* The current T in words, above the chart that boxes it. */
+  function renderNow(t, series, price) {
+    var f = VCPChart.fmtPrice, box = el['t-now'];
+    box.hidden = !t;
+    if (!t) return;
+    var day = function (i) { return series.d[i].slice(5).replace('-', '/'); };
+    if (t.over) {
+      box.innerHTML = '<b>Not in a T right now.</b> ' +
+        (t.over === 'live' ? 'Price is above the last high of ' + f(t.high) + ' (' + day(t.high_idx) + ').'
+                           : 'It made a new high of ' + f(t.high) + ' on ' + day(t.high_idx) + '.') +
+        ' The next T starts when price pulls back.';
+      return;
+    }
+    var below = (t.high - price) / t.high * 100;
+    box.innerHTML = '<b class="t-tag">Current T' + (t.index ? ' (T' + t.index + ')' : '') + ': ' +
+      pct(t.depth_pct) + '</b> High ' + f(t.high) + ' (' + day(t.high_idx) + ') to low ' + f(t.low) +
+      ' (' + (t.live_low ? 'latest price' : day(t.low_idx)) + '). ' +
+      (below < 0.05 ? 'Price is at the high.' : 'Price is ' + pct(below) + ' under the high.') +
+      (t.index ? '' : ' Not marked as a T by the screener.');
+  }
+
   function chartExplainer(rating, bench, beating, atHigh) {
     var v = (state.current && state.current.vcp && state.current.vcp.metrics) || {};
     var cs = (state.current && state.current.vcp && state.current.vcp.contractions) || [];
@@ -594,6 +624,11 @@
         ' The reference calls that "not a perfect VCP" - the pattern still stands, it is ' +
         'just a weaker one.</p>');
     }
+
+    out.push('<p><strong>The pink box</strong> is the T price is in right now, from its ' +
+      'highest price to its lowest. The % is the gap between the two. It ends when price ' +
+      'trades above the high. It shows even when the screener has not marked a T, which ' +
+      'happens when the pullback is too short or too small to count.</p>');
 
     // --- the two levels
     if (v.pivot != null) out.push('<p><strong>The red pivot line</strong> is the final consolidation\u2019s high' +

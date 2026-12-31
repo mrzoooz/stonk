@@ -201,6 +201,9 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 .chart-read { height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; color: var(--muted);
               display: flex; gap: 7px; overflow: hidden; white-space: nowrap;
               font-variant-numeric: tabular-nums; }
+.t-now { padding: 4px 4px 6px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.t-now b { color: var(--text); }
+.t-now .t-tag { color: #f0abfc; }
 .chart-read b { color: var(--text); font-weight: 600; }
 .chart-read b.up { color: var(--green); }
 .chart-read b.down { color: var(--red); }
