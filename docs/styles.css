@@ -215,6 +215,12 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 h4.sub { margin: 14px 0 8px; font-size: 10px; font-weight: 600; letter-spacing: .06em;
          text-transform: uppercase; color: var(--muted); }
 .plan h3 { margin-bottom: 10px; }
+.order { background: var(--surface-2); border-radius: 9px; padding: 10px; margin-top: 8px; }
+.order-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; }
+.order-top span { color: var(--blue); font-weight: 600; font-size: 12px; text-align: right; }
+.order p { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.order p b { color: var(--text); }
+.order .order-set { color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
 .plan-note { font-size: 11px; color: var(--muted); margin: 10px 0 0; }
 
 .calc { margin-top: 12px; background: var(--surface); border: 1px solid var(--line);

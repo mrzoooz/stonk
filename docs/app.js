@@ -725,6 +725,77 @@
     return '<span><i style="background:' + color + '"></i>' + label + '</span>';
   }
 
+  /* Which order to use at each step, at this stock's own prices, and why. */
+  function orderNotes(row, v, bePct) {
+    var q = quoteFor(row.symbol);
+    var missed = v.pivot_broken || (q && q.through_pivot);
+    var cents = function (x) { return Math.round(x * 100) / 100; };
+    var trigger = num(cents(v.pivot) + 0.01), cap = num(v.max_entry), stop = num(stopOf(v));
+    var worst = v.max_entry > 0 ? (v.max_entry - stopOf(v)) / v.max_entry * 100 : null;
+    var goals = (v.profit_targets || []).map(function (t) { return num(t.price); }).join(' / ');
+
+    function step(title, type, prices, why) {
+      return '<div class="order"><div class="order-top"><b>' + title + '</b><span>' + type +
+        '</span></div>' + (prices ? '<p class="order-set">' + prices + '</p>' : '') +
+        why.map(function (w) { return '<p>' + w + '</p>'; }).join('') + '</div>';
+    }
+
+    return '<h4 class="sub">How to place the orders</h4>' +
+      (missed
+        ? '<p class="caveat">This pivot has already been broken, so the buy step below is for ' +
+          'reference. A new buy would need a new pivot.</p>' : '') +
+      step('1. Buy', 'Buy stop-limit',
+        'Stop <b>' + trigger + '</b> · Limit <b>' + cap + '</b>', [
+          '<b>Why:</b> it waits until price breaks the pivot, then buys, but never above ' + cap +
+          '. If the stock jumps past your limit, you don’t buy unless it comes back.',
+          '<b>Not a plain limit:</b> while price is under the pivot, a limit at the pivot buys ' +
+          'right away, before any breakout. <b>Not a market order:</b> it has no price cap, so ' +
+          'a fast breakout can fill well above what you planned.',
+          '<b>The catch:</b> it can’t check volume. To confirm heavy volume first, watch the ' +
+          'breakout yourself, then use a limit order at ' + cap + ' or lower.' +
+          (worst != null ? ' Paying the full ' + cap + ' makes the risk ' + pct(worst) +
+            ' instead of ' + pct(v.risk_pct) + '.' : '')
+        ]) +
+      step('2. Protect it', 'Sell stop (stop-market)',
+        'Stop <b>' + stop + '</b> · Good till canceled', [
+          '<b>Why:</b> once price hits ' + stop + ' it sells at the next available price. When ' +
+          'the pattern fails, getting out matters more than the exact price. Place it as soon ' +
+          'as the buy fills.',
+          '<b>Not a stop-limit:</b> if price drops straight past your limit, it doesn’t sell and ' +
+          'you still own a falling stock.',
+          '<b>The catch:</b> ' + stop + ' is a trigger, not a guaranteed price. A bad overnight ' +
+          'gap, such as after earnings, can sell well below it.'
+        ]) +
+      step('3. Move the stop up', 'Change the sell stop',
+        'When price reaches <b>' + cap + '</b> · Stop to <b>your buy price</b>', [
+          '<b>Why:</b> at +' + pct(bePct, 0) + ' from the pivot, moving the stop to what you paid ' +
+          'aims to turn a loss into roughly break-even. A gap can still fill lower. If you ' +
+          'paid close to ' + cap + ', give it more room first, or normal movement can sell you out.'
+        ]) +
+      step('4. Take profit', 'Sell limit',
+        goals ? 'Limit <b>' + goals + '</b>' : '', [
+          '<b>Why:</b> it sells at your target or better, even if price only touches it briefly. ' +
+          'You can split the shares across the targets.',
+          '<b>The catch:</b> it may never fill, so it doesn’t replace the stop. To have both on ' +
+          'the same shares, use a bracket or OCO (“one cancels the other”) order if your broker ' +
+          'has it: when one fills, the other is canceled.'
+        ]) +
+      '<details class="rs-explain"><summary>Order types compared</summary>' +
+      '<div class="rs-explain-body">' +
+      '<p><strong>Market:</strong> fills right away at the best price available. You get speed, ' +
+      'not a set price. Best for getting out now.</p>' +
+      '<p><strong>Limit:</strong> fills only at your price or better. You get the price, but it ' +
+      'may not fill.</p>' +
+      '<p><strong>Stop:</strong> waits for a trigger price, then becomes a market order. Very ' +
+      'likely to fill, but not at a set price.</p>' +
+      '<p><strong>Stop-limit:</strong> waits for a trigger price, then becomes a limit order. ' +
+      'You control the price, but it may not fill.</p>' +
+      '<p><strong>Day or good till canceled:</strong> a day order ends at the close. Good till ' +
+      'canceled stays in place, though most brokers end it after a set number of days.</p>' +
+      '<p>Stop orders usually only trigger during regular market hours. Names and rules differ ' +
+      'by broker, so check yours.</p></div></details>';
+  }
+
   function renderPlan(row) {
     var v = (row.vcp && row.vcp.metrics) || {};
     if (v.pivot == null) {
@@ -785,15 +856,12 @@
       '<h4 class="sub">Targets</h4>' + grid(targets, 'targets') +
       (caveats.length
         ? '<p class="caveat">' + caveats.map(escapeHTML).join(' ') + '</p>' : '') +
-      '<p class="plan-note">Buy on a break above ' + num(v.pivot) +
-      ' on surging volume. The support line is the last consolidation low (' + num(v.support) +
-      '), the low the pattern says should not be broken; the stop goes just under it at ' +
-      num(stopOf(v)) + '. Once price is +' + pct(bePct, 0) + ' above the pivot (' +
-      num(v.max_entry) + ') move the stop up to your entry so the trade cannot lose - the ' +
-      'same price as the entry ceiling, if you bought at the pivot. Targets are fixed ' +
-      'percentages from the pivot; “Calculated” is the measured move, pivot plus the ' +
-      'base’s own depth (' + pct(v.base_depth_pct) + '), which is a projection rather ' +
-      'than a level the pattern promises.</p>';
+      '<p class="plan-note">The support line is the last consolidation low (' + num(v.support) +
+      '), the low the pattern says should not be broken. Targets are fixed percentages ' +
+      'from the pivot; “Calculated” is the measured move, pivot plus the base’s own depth (' +
+      pct(v.base_depth_pct) + '), which is a projection rather than a level the pattern ' +
+      'promises.</p>' +
+      orderNotes(row, v, bePct);
   }
 
   function renderContractions(row) {
