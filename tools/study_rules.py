@@ -35,17 +35,18 @@ def variant(**kw):
 
 
 # name -> (config, which up-week rule)
+W = dict(vcp__whole_period=True)
 VARIANTS = {
     "today's rules": (variant(), "52"),
-    "up weeks over 26 not 52": (variant(), "26"),
-    "no up-week rule": (variant(), "none"),
-    "noise floor 1.0 ATR": (variant(vcp__min_contraction_atr_mult=1.0), "52"),
-    "noise floor 0.75 ATR": (variant(vcp__min_contraction_atr_mult=0.75), "52"),
-    "floor 1.0 ATR + 26 weeks": (variant(vcp__min_contraction_atr_mult=1.0), "26"),
-    "risk up to 10%": (variant(risk__max_risk_pct=10.0, vcp__final_depth_max_pct=10.0), "52"),
-    "risk up to 12%": (variant(risk__max_risk_pct=12.0, vcp__final_depth_max_pct=12.0), "52"),
-    "no dry-up rule": (variant(vcp__dryup_ratio=99.0), "52"),
-    "3-bar swings": (variant(vcp__min_swing_bars=3), "52"),
+    "time whole T, volume of fall": (variant(**W), "52"),
+    "whole T, whole volume": (variant(**W, vcp__volume_from="whole", vcp__volume_baseline="end"), "52"),
+    "  volume after high day": (variant(**W, vcp__volume_from="after_high", vcp__volume_baseline="end"), "52"),
+    "  whole vs 50d before T": (variant(**W, vcp__volume_from="whole", vcp__volume_baseline="before"), "52"),
+    "  after high vs before T": (variant(**W, vcp__volume_from="after_high", vcp__volume_baseline="before"), "52"),
+    "  same + floor 1.25 ATR": (variant(**W, vcp__volume_from="after_high", vcp__volume_baseline="before",
+                                        vcp__min_contraction_atr_mult=1.25), "52"),
+    "  same + floor 1.0 ATR": (variant(**W, vcp__volume_from="after_high", vcp__volume_baseline="before",
+                                       vcp__min_contraction_atr_mult=1.0), "52"),
 }
 
 
@@ -136,7 +137,8 @@ def study(symbols):
                 seen[name].add(key)
                 got = follow(o, h, l, cl, i, res.metrics["pivot"], res.metrics["stop"])
                 picks.append((name, sym, str(df.index[i])[:10], res.metrics["risk_pct"], atr, got,
-                              res.metrics["pivot_date"]))
+                              res.metrics["pivot_date"],
+                              res.contractions[-1].end_idx - res.contractions[-1].high_idx + 1))
     store.close()
     return picks, gaps, dict(stat)
 
@@ -181,6 +183,13 @@ def main():
     print(line("  ...already in stage 2", len(s2), [(g[2], g[3]) for g in s2]))
     if gaps:
         print(f"   gap entries: median risk to the gap day's low {np.median([g[4] for g in gaps]):.1f}%")
+    for name in VARIANTS:
+        lens = [p[7] for p in picks if p[0] == name]
+        print(f"{name:28} final T sessions: median {np.median(lens) if lens else 0:.0f}, "
+              f"longest {max(lens, default=0)}; first-half/second-half avgR", *[
+              f"{np.mean(x):+.2f}(n{len(x)})" if (x := [p[5][1] for p in picks if p[0] == name and p[5]
+                                                       and (p[2] < mid) == h]) else "-"
+              for mid in [str(spy.index[259 + (len(spy) - 259) // 2])[:10]] for h in (True, False)])
     print("NTSK:", [p for p in picks if p[1] == "NTSK"], [g for g in gaps if g[0] == "NTSK"])
 
 

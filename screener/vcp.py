@@ -58,6 +58,8 @@ class Contraction:
     # How this consolidation compares with the one before it in the base.
     widened: bool = False
     volume_rose: bool = False
+    # Last bar of the whole T: the one before price traded above its high.
+    end_idx: int = -1
 
     def as_dict(self) -> dict:
         d = asdict(self)
@@ -100,6 +102,8 @@ def _walk_cycles(
     min_bars_since_low: int,
     min_depth_pct: float = MIN_MEANINGFUL_DEPTH_PCT,
     require_breakout: bool = True,
+    whole_period: bool = False,
+    volume_from: str = "fall",
 ) -> list[Contraction]:
     """Find each completed consolidation between `start` and `end`.
 
@@ -141,10 +145,14 @@ def _walk_cycles(
         if low_idx <= seg_start or end - low_idx < min_bars_since_low:
             continue
         high_idx = int(np.argmax(highs[seg_start:low_idx])) + seg_start
-        if low_idx - high_idx < min_swing_bars:
+        high_p, low_p = float(highs[high_idx]), float(lows[low_idx])
+        # The T is the whole stretch from its high until price trades above it,
+        # not just the fall to its low.
+        above = np.flatnonzero(highs[low_idx + 1 : end + 1] > high_p)
+        t_end = low_idx + int(above[0]) if above.size else end
+        if (t_end if whole_period else low_idx) - high_idx < min_swing_bars:
             continue
 
-        high_p, low_p = float(highs[high_idx]), float(lows[low_idx])
         if high_p <= 0:
             continue
 
@@ -163,7 +171,11 @@ def _walk_cycles(
         if depth < min_depth_pct:
             continue
 
-        seg_vol = vols[high_idx : low_idx + 1]
+        seg_vol = {
+            "fall": vols[high_idx : low_idx + 1],
+            "whole": vols[high_idx : t_end + 1],
+            "after_high": vols[high_idx + 1 : t_end + 1],
+        }[volume_from]
         out.append(
             Contraction(
                 index=len(out) + 1,
@@ -174,8 +186,9 @@ def _walk_cycles(
                 high=high_p,
                 low=low_p,
                 depth_pct=depth,
-                bars=low_idx - high_idx + 1,
+                bars=(t_end if whole_period else low_idx) - high_idx + 1,
                 avg_volume=float(np.mean(seg_vol)) if seg_vol.size else float("nan"),
+                end_idx=t_end,
             )
         )
         prev_high_p = high_p
@@ -284,6 +297,8 @@ def detect(df: pd.DataFrame, cfg: dict) -> VCPResult:
         int(v.get("min_bars_since_final_low", 3)),
         floor,
         bool(v.get("require_breakout_between_contractions", True)),
+        bool(v.get("whole_period", False)),
+        str(v.get("volume_from", "fall")),
     )
     if not cycles:
         return VCPResult(False, "none", "no completed consolidation in the base window")
@@ -315,7 +330,11 @@ def detect(df: pd.DataFrame, cfg: dict) -> VCPResult:
     # the pattern is rejected for "no dry-up" exactly when it triggers. So
     # compare the final contraction's own volume against the 50-day average as
     # it stood at that contraction's low.
-    base_end = final.low_idx + 1
+    base_end = {
+        "low": final.low_idx + 1,
+        "end": final.end_idx + 1,
+        "before": final.high_idx,
+    }[str(v.get("volume_baseline", "low"))]
     base_start = max(0, base_end - 50)
     avg_50_at_low = float(np.mean(vols[base_start:base_end])) if base_end > base_start else float("nan")
     dryup = (
