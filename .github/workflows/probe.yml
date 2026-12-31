@@ -19,6 +19,14 @@ on:
         description: "Replay the screener day by day on this symbol instead"
         required: false
         default: ""
+      case_from:
+        description: "Replay from this date (default: the last three weeks)"
+        required: false
+        default: ""
+      case_to:
+        description: "Replay to this date"
+        required: false
+        default: ""
       study:
         description: "Compare rule changes over the cached price history instead"
         type: boolean
@@ -48,6 +56,8 @@ jobs:
         if: inputs.case != ''
         env:
           CASE_SYMBOL: ${{ inputs.case }}
+          CASE_FROM: ${{ inputs.case_from }}
+          CASE_TO: ${{ inputs.case_to }}
       - run: python -m tools.probe_sector
         if: inputs.sector
       - run: python tools/probe_live.py
