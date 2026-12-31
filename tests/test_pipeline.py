@@ -151,3 +151,22 @@ def test_listed_names_say_what_they_do_and_are_worth(screened, tmp_path, monkeyp
     assert after["watch"][0]["sector"] is None and after["watch"][0]["market_cap"] is None
     ran = next(r for r in after["stage2"] if r["symbol"] == "RAN")
     assert ran["sector"] == ("Cybersecurity" if source_up else None)
+
+
+@pytest.mark.parametrize("missed,status,bucket", [
+    ([], "actionable", "ready"),
+    (["dry_up"], "actionable", "almost"),
+    (["dry_up", "base_length"], "actionable", "almost"),
+    (["dry_up", "base_length", "first_depth"], "actionable", "watch"),   # too many
+    (["risk"], "actionable", "watch"),                                    # never negotiable
+    (["dry_up", "reward_risk"], "actionable", "watch"),
+    (["contractions"], "actionable", "watch"),
+    (["dry_up", "pivot_unbroken"], "broke_out", "watch"),                 # already gone
+    (["dry_up", "near_pivot"], "extended", "stage2"),
+])
+def test_almost_takes_only_the_rules_that_can_be_missed(missed, status, bucket):
+    from screener.config import load_config
+    from screener.run import bucket_for
+    from screener.vcp import VCPResult
+    res = VCPResult(not missed, status, contractions=[object()], missed=missed)
+    assert bucket_for(res, load_config(None)) == bucket

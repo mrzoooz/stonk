@@ -117,17 +117,27 @@ def evaluate_symbol(symbol: str, name: str, exchange: str, df: pd.DataFrame,
     vres = vcpmod.detect(df, cfg)
     row["vcp"] = vres.as_dict()
 
-    if vres.passed:
-        row["bucket"] = "ready"
-    elif vres.contractions and vres.status in ("actionable", "broke_out"):
-        # Shape is there but a hard rule (usually the 5% risk ceiling) is not
-        # met yet. Worth watching rather than discarding.
-        row["bucket"] = "watch"
-    else:
-        row["bucket"] = "stage2"
-
+    row["bucket"] = bucket_for(vres, cfg)
     row["score"] = score(vres.metrics, st.metrics)
     return row
+
+
+def bucket_for(vres, cfg: dict) -> str:
+    """Which list a Stage 2 stock goes on."""
+    if vres.passed:
+        return "ready"
+    if not vres.contractions or vres.status not in ("actionable", "broke_out"):
+        return "stage2"
+    # Still buyable, but short of a rule or two that a chart can make up for.
+    # Everything not named in `can_miss` is non-negotiable.
+    rules = cfg.get("almost", {})
+    if (vres.status == "actionable"
+            and set(vres.missed) <= set(rules.get("can_miss", []))
+            and len(vres.missed) <= int(rules.get("max_missing", 0))):
+        return "almost"
+    # The shape is there but a rule that matters (usually the risk ceiling) is
+    # not met yet. Worth watching rather than discarding.
+    return "watch"
 
 
 # Maps a failure clause onto a stable label, so the nightly summary can show
@@ -352,10 +362,11 @@ def main(argv: list[str] | None = None) -> int:
     for r in rows:
         r["rs_rating"] = ratings.get(r["symbol"])
 
-    order = {"ready": 0, "watch": 1, "stage2": 2}
+    order = {"ready": 0, "almost": 1, "watch": 2, "stage2": 3}
     rows.sort(key=lambda r: (order.get(r["bucket"], 9), -r.get("score", 0)))
 
     ready = [r for r in rows if r["bucket"] == "ready"]
+    almost = [r for r in rows if r["bucket"] == "almost"]
     watch = [r for r in rows if r["bucket"] == "watch"]
     stage_only = [r for r in rows if r["bucket"] == "stage2"]
 
@@ -368,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
     series_dir.mkdir(parents=True, exist_ok=True)
     max_series = int(ocfg.get("max_series", 400))
     series_bars = int(ocfg.get("series_bars", 260))
-    charted = (ready + watch + stage_only)[:max_series]
+    charted = (ready + almost + watch + stage_only)[:max_series]
     if charted and not args.no_fetch:
         profiles = fetch_profiles([r["symbol"] for r in charted], cfg)
         log.info("company profiles for %d/%d charted names", len(profiles), len(charted))
@@ -405,17 +416,19 @@ def main(argv: list[str] | None = None) -> int:
         "universe_size": len(universe),
         "counts": {
             "ready": len(ready),
+            "almost": len(almost),
             "watch": len(watch),
             "stage2": len(stage_only),
             "errors": errors,
             "price_steps_flagged": adjusted_symbols,
         },
         "watch_reasons": summarise_reasons(watch),
+        "almost_reasons": summarise_reasons(almost),
         # How many consolidations the detected bases actually have, so the cap
         # can be checked against reality rather than assumed.
         "contraction_counts": dict(sorted(Counter(
             (r.get("vcp") or {}).get("metrics", {}).get("contraction_count")
-            for r in ready + watch
+            for r in ready + almost + watch
             if (r.get("vcp") or {}).get("metrics", {}).get("contraction_count")
         ).items())),
         "config": {
@@ -444,6 +457,7 @@ def main(argv: list[str] | None = None) -> int:
             "min_market_cap": cfg.get_path("stage2.min_market_cap"),
         },
         "ready": ready,
+        "almost": almost,
         "watch": watch,
         "stage2": [_thin_row(r) for r in stage_only],
     }
@@ -464,13 +478,14 @@ def main(argv: list[str] | None = None) -> int:
     store.close()
 
     log.info(
-        "done in %.1fs - ready=%d watch=%d stage2=%d series=%d errors=%d",
-        time.time() - started, len(ready), len(watch), len(stage_only), written, errors,
+        "done in %.1fs - ready=%d almost=%d watch=%d stage2=%d series=%d errors=%d",
+        time.time() - started, len(ready), len(almost), len(watch), len(stage_only), written, errors,
     )
     # How many Ts the detected bases actually have. Logged because it is the
     # quickest check that the consolidation threshold is set sensibly: the
     # reference bases carry three to five, and a distribution piling up at
     # seven or eight means wobbles are being counted as contractions.
+    log.info("almost: %s", {r["symbol"]: r["vcp"]["missed"] for r in almost})
     log.info("contractions per base: %s", payload["contraction_counts"])
     return 0
 

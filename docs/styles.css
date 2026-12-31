@@ -63,6 +63,11 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
   border: 1px solid var(--line); border-radius: 999px;
   padding: 8px 13px; font-size: 13px; font-weight: 600; cursor: pointer;
 }
+/* Five tabs have to fit a phone, and clear the camera on a closed Duo. */
+@media (max-width: 480px) {
+  .tabs { gap: 4px; }
+  .tab { padding: 8px 6px; font-size: 12px; }
+}
 .tab.is-active { background: var(--green); color: #06210f; border-color: var(--green); }
 .tab-count { opacity: .75; font-weight: 500; margin-left: 3px; }
 
@@ -121,6 +126,7 @@ h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppe
 .rung .bar { height: 7px; border-radius: 4px; background: var(--green); opacity: .85; min-width: 4px; }
 .rung .val { font-variant-numeric: tabular-nums; }
 
+.reason.missing b { color: var(--text); }
 .reason { font-size: 11px; color: var(--amber); margin-top: 8px; }
 .star { background: none; border: 0; color: var(--muted); font-size: 17px; padding: 0 2px; cursor: pointer; }
 .star.on { color: var(--amber); }

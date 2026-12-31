@@ -172,6 +172,9 @@ What the screen then verifies is that the pattern is genuinely *contracting*:
 - **Ready** — passes every Stage 2 rule, has a valid VCP, risk ≤ 5%, reward:risk
   ≥ 3, and price is in the buy zone. On most days this list is short or empty.
   That is the screen working, not a bug.
+- **Almost** — still buyable, but short of Ready by one or two rules a chart can
+  make up for (`almost.can_miss`): no volume dry-up, a short base, or a deep T1.
+  Everything else is non-negotiable. Each card says what is missing
 - **Watch** — Stage 2 plus a real contraction structure, but one hard rule is not
   met yet (usually risk above 5%). The card states which.
 - **Stage 2** — passes the trend template but has no valid base yet. This is your

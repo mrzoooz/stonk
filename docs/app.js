@@ -128,11 +128,13 @@
   };
 
   // ------------------------------------------------------------- rows
+  function allRows(d) { return d.ready.concat(d.almost || [], d.watch, d.stage2); }
+
   function rowsFor(tab) {
     var d = state.data;
     if (!d) return [];
     if (tab === 'starred') {
-      return d.ready.concat(d.watch, d.stage2).filter(function (r) { return isStarred(r.symbol); });
+      return allRows(d).filter(function (r) { return isStarred(r.symbol); });
     }
     return d[tab] || [];
   }
@@ -257,9 +259,23 @@
                  '<div class="v ' + x[2] + '">' + x[1] + '</div></div>';
         }).join('') + '</div>' +
         ladder(row.vcp && row.vcp.contractions) +
-        (row.bucket !== 'ready' && (row.vcp_reason || (row.vcp && row.vcp.reason))
+        (row.bucket === 'almost'
+          ? '<p class="reason missing"><b>Missing:</b> ' + escapeHTML(missedText(row)) + '</p>' :
+         row.bucket !== 'ready' && (row.vcp_reason || (row.vcp && row.vcp.reason))
           ? '<p class="reason">' + escapeHTML(row.vcp_reason || row.vcp.reason) + '</p>' : '') +
       '</article>';
+  }
+
+  /* What an Almost stock is short of, with its own numbers. */
+  function missedText(row) {
+    var v = row.vcp.metrics || {}, cfg = (state.data && state.data.config) || {};
+    return (row.vcp.missed || []).map(function (k) {
+      if (k === 'dry_up') return 'volume has not dried up (' + pct(v.volume_dryup_ratio * 100, 0) +
+        ' of normal, want ' + pct((cfg.dryup_ratio || 0.85) * 100, 0) + ' or less)';
+      if (k === 'base_length') return 'base is only ' + v.base_length_bars + ' trading days long';
+      if (k === 'first_depth') return 'first T is ' + pct(v.first_depth_pct, 0) + ' deep';
+      return k.replace(/_/g, ' ');
+    }).join('; ');
   }
 
   function bigMoney(x) {
@@ -302,7 +318,8 @@
 
   function emptyMessage(tab) {
     if (tab === 'starred') return 'No starred names yet. Tap the star on a card to keep it here.';
-    if (tab === 'ready') return 'No stock passed every rule in last night’s scan. That is normal - check Watch.';
+    if (tab === 'ready') return 'No stock passed every rule in last night’s scan. That is normal - check Almost.';
+    if (tab === 'almost') return 'No stock is one or two rules short of Ready right now. Check Watch.';
     if (tab === 'watch') return 'Nothing is close enough to a valid pivot right now.';
     return 'No names passed the Stage 2 template.';
   }
@@ -311,6 +328,7 @@
     var d = state.data;
     if (!d) return;
     document.getElementById('count-ready').textContent = d.ready.length;
+    document.getElementById('count-almost').textContent = (d.almost || []).length;
     document.getElementById('count-watch').textContent = d.watch.length;
     document.getElementById('count-stage2').textContent = d.stage2.length;
     document.getElementById('count-starred').textContent = rowsFor('starred').length;
@@ -319,7 +337,7 @@
   // ------------------------------------------------------------- detail
   function findRow(sym) {
     var d = state.data;
-    var all = d.ready.concat(d.watch, d.stage2);
+    var all = allRows(d);
     for (var i = 0; i < all.length; i++) if (all[i].symbol === sym) return all[i];
     return null;
   }
@@ -859,6 +877,12 @@
     // Spell out anything inside the accepted band but short of preferred, so a
     // wider stop or a thinner payoff is a decision rather than an oversight.
     var caveats = [];
+    if (row.bucket === 'almost') {
+      caveats.push('Not a full Ready setup: ' + missedText(row) + '. In a test on past prices, ' +
+        'setups like this did worse than Ready ones, so be pickier.' +
+        ((row.vcp.missed || []).indexOf('dry_up') >= 0
+          ? ' Wait to see heavy volume on the breakout before buying.' : ''));
+    }
     if (v.risk_pct != null && Number(v.risk_pct.toFixed(1)) > L.okRisk) {
       caveats.push('Risk of ' + pct(v.risk_pct) + ' is above the ' + pct(L.okRisk, 0) +
         ' you want. The stop is wider than ideal, so size the position down or wait' +

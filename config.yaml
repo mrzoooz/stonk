@@ -116,12 +116,12 @@ vcp:
   # How far back to look for the base.
   base_lookback_days: 130
 
-  # The shortest a T may be, counting the whole of it: from its high until
-  # price trades above that high again. Counting only the fall to its low
-  # skipped Ts that drop fast and then go sideways, such as EXTR's in December
-  # 2026, and could put support at a later, higher low than the real one.
+  # The shortest a T may be, in sessions after its high until price trades
+  # above that high again. 1 = no limit. It was 5 for a while, added because
+  # too many Ts were showing; the real cause was dips inside a T whose high was
+  # never broken, which `require_breakout_between_contractions` now handles.
   zigzag_pct: 3.0
-  min_swing_bars: 5
+  min_swing_bars: 1
 
   # Criterion 3: at least T2, better T3. More consolidations means less supply
   # left and a stronger move out.
@@ -279,6 +279,18 @@ risk:
   # so the position can no longer lose. Same arithmetic as the entry ceiling,
   # which is why the two land on the same price when you buy at the pivot.
   breakeven_move_pct: 5.0
+
+# ---------------------------------------------------------------------------
+# The Almost list: buyable, but short of Ready by a rule a chart can make up
+# for. Any rule not named here is non-negotiable: all of Stage 2, two Ts, a
+# tight last T, risk and reward:risk, support intact and pivot not yet broken.
+#
+# Volume may be missing because the breakout day can still supply it. Replayed
+# over about 16 months these did worse than Ready names, so the app says so.
+# ---------------------------------------------------------------------------
+almost:
+  can_miss: [dry_up, base_length, first_depth]
+  max_missing: 2
 
 output:
   # Where the app reads intraday prices from. The quotes workflow force-pushes

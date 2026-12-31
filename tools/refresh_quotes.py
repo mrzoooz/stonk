@@ -56,7 +56,7 @@ def main() -> int:
     # Only names with a pivot: a Stage 2 row with no base has nothing intraday
     # worth watching.
     levels: dict[str, dict] = {}
-    for bucket in ("ready", "watch"):
+    for bucket in ("ready", "almost", "watch"):
         for row in data.get(bucket, []):
             m = (row.get("vcp") or {}).get("metrics") or {}
             if m.get("pivot") is None:

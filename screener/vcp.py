@@ -89,6 +89,7 @@ class VCPResult:
             "status": self.status,
             "reason": self.reason,
             "missed": self.missed,
+            "missed": self.missed,
             "contractions": [c.as_dict() for c in self.contractions],
             "metrics": self.metrics,
         }
