@@ -25,9 +25,11 @@ def load(symbol: str):
 
 def main() -> int:
     sym = os.environ.get("CASE_SYMBOL") or "NTSK"
-    lo, hi = os.environ.get("CASE_FROM") or "2026-11-02", os.environ.get("CASE_TO") or "2026-12-08"
     cfg = load_config(None)
     df, spy = load(sym), load("SPY")
+    # The last three weeks unless a range is given.
+    lo = os.environ.get("CASE_FROM") or f"{df.index[-15]:%Y-%m-%d}"
+    hi = os.environ.get("CASE_TO") or f"{df.index[-1]:%Y-%m-%d}"
     print(f"=== {sym}: {len(df)} bars {df.index[0]:%Y-%m-%d}..{df.index[-1]:%Y-%m-%d}")
 
     print("=== bars  date,open,high,low,close,vol(k),ma50,ma150,ma200,atr%")
@@ -49,6 +51,22 @@ def main() -> int:
               f"S2 {'ok' if st.passed else 'FAIL ' + '; '.join(fails)}")
         print(f"      VCP {res.status} passed={res.passed} {res.reason}  [{ts}] "
               f"dry={res.metrics.get('volume_dryup_ratio')} raw={len(res.raw_cycles)}")
+
+    # Every dip in the base window, including those too small, too short or too
+    # recent to count, so a T that was not counted can be explained.
+    v, n = cfg["vcp"], len(df)
+    floor = max(float(v["min_contraction_depth_pct"]),
+                ind.atr_pct(df) * float(v["min_contraction_atr_mult"]))
+    print(f"=== now: a T needs {floor:.1f}%+ depth, {v['min_swing_bars']}+ sessions high to low, "
+          f"a low held {v['min_bars_since_final_low']}+ sessions, and a high above the last T's")
+    arrs = [df[k].to_numpy(float) for k in ("high", "low", "volume")]
+    days = [f"{d:%Y-%m-%d}" for d in df.index]
+    for label, brk in (("any dip 1%+", False), ("same, but must exceed the prior high", True)):
+        got = vcp._walk_cycles(*arrs, days, max(0, n - int(v["base_lookback_days"])), n - 1, 1, 0, 1.0, brk)
+        print(label)
+        for c in got:
+            print(f"   {c.high_date} {c.high:.2f} > {c.low_date} {c.low:.2f}  {c.depth_pct:.1f}%  "
+                  f"{c.bars} bars  avg vol {c.avg_volume/1e3:.0f}k")
     return 0
 
 
