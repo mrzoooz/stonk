@@ -219,6 +219,12 @@ def main() -> int:
     results = Path(args.results)
     if results.exists():
         data = json.loads(results.read_text())
+        print("\nwhy each Watch name is not Ready:")
+        for row in data.get("almost", []) + data["watch"]:
+            m = row["vcp"]["metrics"]
+            print(f"   {row['symbol']:6} {row['bucket']:6} risk {m['risk_pct']:5.1f}%  R:R {m['reward_risk']}  "
+                  f"from pivot {m['distance_to_pivot_pct']:+.1f}%  volume {m['volume_dryup_ratio']}  "
+                  f"Ts {m['contraction_count']}  missing {', '.join(row['vcp'].get('missed', []))}")
         print(f"\nready names re-checked from source data: {len(data['ready'])}")
         for row in data["ready"]:
             df = store.load(row["symbol"], hist)
