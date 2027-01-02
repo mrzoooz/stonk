@@ -157,6 +157,8 @@ def test_listed_names_say_what_they_do_and_are_worth(screened, tmp_path, monkeyp
     ([], "actionable", "ready"),
     (["dry_up"], "actionable", "almost"),
     (["dry_up", "base_length"], "actionable", "almost"),
+    (["low_held"], "actionable", "almost"),                               # T still forming
+    (["low_held", "risk"], "actionable", "watch"),
     (["dry_up", "base_length", "first_depth"], "actionable", "watch"),   # too many
     (["risk"], "actionable", "watch"),                                    # never negotiable
     (["dry_up", "reward_risk"], "actionable", "watch"),

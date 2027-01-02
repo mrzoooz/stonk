@@ -285,11 +285,14 @@ risk:
 # for. Any rule not named here is non-negotiable: all of Stage 2, two Ts, a
 # tight last T, risk and reward:risk, support intact and pivot not yet broken.
 #
-# Volume may be missing because the breakout day can still supply it. Replayed
-# over about 16 months these did worse than Ready names, so the app says so.
+# Replayed over about 16 months, per trade: Ready about +0.1%. Missing only a
+# held low (`low_held`, the last T is still forming) +2.5%. Missing only the
+# volume dry-up -1.7%, so the app warns about those: the breakout day can
+# still supply the volume. Allowing risk up to 10% averaged -1.8% and is not
+# done.
 # ---------------------------------------------------------------------------
 almost:
-  can_miss: [dry_up, base_length, first_depth]
+  can_miss: [low_held, dry_up, base_length, first_depth]
   max_missing: 2
 
 output:

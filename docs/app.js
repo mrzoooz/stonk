@@ -880,10 +880,15 @@
     // wider stop or a thinner payoff is a decision rather than an oversight.
     var caveats = [];
     if (row.bucket === 'almost') {
-      caveats.push('Not a full Ready setup: ' + missedText(row) + '. In a test on past prices, ' +
-        'setups like this did worse than Ready ones, so be pickier.' +
-        ((row.vcp.missed || []).indexOf('dry_up') >= 0
-          ? ' Wait to see heavy volume on the breakout before buying.' : ''));
+      var misses = function (k) { return (row.vcp.missed || []).indexOf(k) >= 0; };
+      caveats.push('Not a full Ready setup: ' + missedText(row) + '.' +
+        (misses('dry_up')
+          ? (misses('low_held') ? '' : ' In a test on past prices, setups missing only this did ' +
+              'worse than Ready ones, so be pickier.') +
+            ' Wait to see heavy volume on the breakout before buying.' : '') +
+        (misses('low_held')
+          ? ' If price drops under ' + num(v.support) + ', the T gets deeper and the stop moves ' +
+            'lower, so check the stop and risk again before you buy.' : ''));
     }
     if (v.risk_pct != null && Number(v.risk_pct.toFixed(1)) > L.okRisk) {
       caveats.push('Risk of ' + pct(v.risk_pct) + ' is above the ' + pct(L.okRisk, 0) +
