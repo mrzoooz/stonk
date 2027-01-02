@@ -60,6 +60,8 @@ class Contraction:
     volume_rose: bool = False
     # Last bar of the whole T: the one before price traded above its high.
     end_idx: int = -1
+    # Under way, with a low too recent to have proved it holds.
+    forming: bool = False
 
     def as_dict(self) -> dict:
         d = asdict(self)
@@ -199,6 +201,34 @@ def _walk_cycles(
     return out
 
 
+def _forming_cycle(highs, lows, vols, dates, last: Contraction, end: int,
+                   floor: float) -> Contraction | None:
+    """The T under way since price broke the last one's high, if there is one.
+
+    The walk only counts a T once its low has held for a few sessions. Until
+    then the previous T would still supply the pivot - one already broken - and
+    a stock three weeks into a new T read as a missed entry. AXTA did, on the
+    day its T2 dipped eight cents under its earlier low.
+    """
+    high_idx = int(np.argmax(highs[last.low_idx + 1 : end + 1])) + last.low_idx + 1 \
+        if last.low_idx < end else end
+    if high_idx >= end or highs[high_idx] <= last.high:
+        return None
+    low_idx = int(np.argmin(lows[high_idx + 1 : end + 1])) + high_idx + 1
+    high_p, low_p = float(highs[high_idx]), float(lows[low_idx])
+    depth = (high_p - low_p) / high_p * 100.0
+    if depth < floor:
+        return None
+    return Contraction(
+        index=last.index + 1, high_idx=high_idx, low_idx=low_idx,
+        high_date=dates[high_idx], low_date=dates[low_idx],
+        high=high_p, low=low_p, depth_pct=depth,
+        bars=end - high_idx + 1,
+        avg_volume=float(np.mean(vols[high_idx + 1 : end + 1])),
+        end_idx=end, forming=True,
+    )
+
+
 def _select_run(cycles: list[Contraction], cfg: dict) -> list[Contraction]:
     """The base's consolidations, in order, with nothing left out.
 
@@ -301,6 +331,10 @@ def detect(df: pd.DataFrame, cfg: dict) -> VCPResult:
     if not cycles:
         return VCPResult(False, "none", "no completed consolidation in the base window")
 
+    under_way = _forming_cycle(highs, lows, vols, dates, cycles[-1], end, floor)
+    if under_way:
+        cycles.append(under_way)
+
     run = _select_run(cycles, v)
     first, final = run[0], run[-1]
 
@@ -402,6 +436,10 @@ def detect(df: pd.DataFrame, cfg: dict) -> VCPResult:
         miss("final_depth", f"final T {final.depth_pct:.1f}% outside {lo_f:g}-{hi_f:g}%")
     if np.isfinite(dryup) and dryup > float(v.get("dryup_ratio", 0.85)):
         miss("dry_up", f"final T volume {dryup:.2f}x its 50d average, no dry-up")
+    if final.forming:
+        held = end - final.low_idx
+        miss("low_held", f"T{final.index} is still forming - its low is {held} session(s) old, "
+                         f"needs {int(v.get('min_bars_since_final_low', 3))}")
     if price <= support:
         miss("support", "price has broken the support line")
 

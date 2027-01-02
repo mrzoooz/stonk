@@ -754,10 +754,14 @@ def test_a_dip_inside_the_previous_range_is_not_a_new_contraction():
 
 # --- a T is its whole period, not just the fall -----------------------------
 
-def _extr(until):
-    df = pd.read_csv(Path(__file__).parent / "data" / "extr.csv", parse_dates=["date"], index_col="date")
+def _prices(name, until):
+    df = pd.read_csv(Path(__file__).parent / "data" / f"{name}.csv", parse_dates=["date"], index_col="date")
     df["volume"] = df.pop("volume_k") * 1e3
     return df[:until]
+
+
+def _extr(until):
+    return _prices("extr", until)
 
 
 def test_a_quick_fall_that_then_goes_sideways_is_a_t():
@@ -789,3 +793,28 @@ def test_support_is_the_lowest_price_even_when_the_fall_was_quick():
     res = vcp.detect(df, CFG)
     for c in res.contractions:
         assert c.low == pytest.approx(df["low"].iloc[c.high_idx + 1:c.end_idx + 1].min())
+
+
+# --- a T under way is the current T, even before its low has held -----------
+
+def test_a_new_low_deepens_the_current_t_instead_of_erasing_it():
+    """AXTA's T2 dipped from 36.31 to 36.23 on 12/31 and the screen fell back to
+    T1, calling a pivot broken four weeks earlier a missed entry."""
+    before = vcp.detect(_prices("axta", "2026-12-30"), CFG)
+    after = vcp.detect(_prices("axta", "2026-12-31"), CFG)
+    assert before.contractions[-1].low == 36.31 and not before.contractions[-1].forming
+    last = after.contractions[-1]
+    assert (last.index, last.high, last.high_date, last.low) == (2, 39.52, "2026-12-04", 36.23)
+    assert last.forming and after.metrics["pivot"] == 39.52
+    assert after.status == "actionable" and after.metrics["pivot_broken"] is False
+
+
+def test_a_t_still_forming_is_never_ready():
+    res = vcp.detect(_prices("axta", "2026-12-31"), CFG)
+    assert "low_held" in res.missed and not res.passed
+
+
+def test_no_new_t_while_price_is_still_making_highs():
+    """EXTR closed 12/30 at a new high: broken out, and nothing forming yet."""
+    res = vcp.detect(_extr("2026-12-30"), CFG)
+    assert not res.contractions[-1].forming and res.metrics["pivot_broken"]

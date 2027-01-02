@@ -45,23 +45,16 @@ def tier(soft=(), most=9, risk=8.0, rr=0.0, dry=9.0):
     return ok
 
 
-NOLIMIT = variant(vcp__min_swing_bars=1)
-WIDE = variant(vcp__min_swing_bars=1, risk__max_risk_pct=10.0, vcp__final_depth_max_pct=10.0)
+RISK10 = variant(risk__max_risk_pct=10.0, vcp__final_depth_max_pct=10.0)
 SOFT = ("dry_up", "base_length", "first_depth")
 # name -> (config, which names it keeps)
+TODAY = "Ready"
 VARIANTS = {
-    "today's rules": (variant(), tier()),
-    "no 5-day limit": (NOLIMIT, tier()),
-    "may miss: dry-up": (NOLIMIT, tier(["dry_up"])),
-    "  dry-up, but under 1.0x": (NOLIMIT, tier(["dry_up"], dry=1.0)),
-    "may miss: base length": (NOLIMIT, tier(["base_length"])),
-    "may miss: T1 depth": (NOLIMIT, tier(["first_depth"])),
-    "may miss: R:R, 1.5+": (NOLIMIT, tier(["reward_risk"], rr=1.5)),
-    "may miss: R:R, any": (NOLIMIT, tier(["reward_risk"])),
-    "may miss: 2 Ts (+R:R)": (NOLIMIT, tier(["contractions", "reward_risk"])),
-    "risk up to 10%": (WIDE, tier(risk=10.0)),
-    "any 2 of volume/length/T1": (NOLIMIT, tier(SOFT, 2)),
-    "  same + R:R 1.5+": (NOLIMIT, tier(SOFT + ("reward_risk",), 2, rr=1.5)),
+    TODAY: (CFG, tier()),
+    "Almost (and Ready)": (CFG, tier(SOFT, 2)),
+    "  low may be new": (CFG, tier(("low_held",))),
+    "  Almost + low may be new": (CFG, tier(SOFT + ("low_held",), 2)),
+    "Almost, risk up to 10%": (RISK10, tier(SOFT, 2, risk=10.0)),
 }
 
 
@@ -189,12 +182,12 @@ def main():
           f"{100 * stat['atr so high Ready is impossible'] / n:.0f}%")
     print(f"any stage 2 stock held 40 sessions: {stat['fwd sum'] / stat['fwd n']:+.1f}%; "
           f"SPY {((spy.shift(-40) / spy - 1).iloc[259:].mean()) * 100:+.1f}%")
-    base = {(p[1], p[6]) for p in picks if p[0] == "no 5-day limit"}
+    base = {(p[1], p[6]) for p in picks if p[0] == TODAY}
     for name in VARIANTS:
         mine = [p for p in picks if p[0] == name]
         print(line(name, len(mine), [p[5] for p in mine if p[5]]))
         extra = [p for p in mine if (p[1], p[6]) not in base]
-        if name != "today's rules":
+        if name != TODAY:
             print("   " + line("only the added ones", len(extra), [p[5] for p in extra if p[5]]))
     print(line("gap 8%+ on 3x volume", len(gaps), [(g[2], g[3]) for g in gaps]))
     s2 = [g for g in gaps if g[5]]

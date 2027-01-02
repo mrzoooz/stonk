@@ -121,6 +121,11 @@ its holding low at B: A is "a mid-decline rest", and the whole stretch is a
 single consolidation whose low is B. That falls straight out of the rule above -
 A is not the minimum of what follows it, so it never qualifies.
 
+Once price breaks a T's high and pulls back again, the new T is the current one
+straight away, even while its low is too recent to count as held
+(`vcp.min_bars_since_final_low`). It supplies the pivot, and keeps the stock out
+of Ready until the low has held.
+
 A T is the **whole** stretch from its high until price trades above that high
 again, not just the fall to its low. Its length (`vcp.min_swing_bars`) and its
 volume are measured over all of it; the high day's own volume is left out,

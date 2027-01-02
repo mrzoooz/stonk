@@ -149,6 +149,7 @@ _REASON_LABELS = (
     ("final T volume", "no volume dry-up"),
     ("final T", "final contraction outside the tight range"),
     ("T1 too deep", "first contraction too deep"),
+    ("T", "last T still forming"),
     ("only", "too few contractions"),
     ("price has broken", "support broken"),
     ("price", "too far from the pivot"),

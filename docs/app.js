@@ -272,6 +272,8 @@
     return (row.vcp.missed || []).map(function (k) {
       if (k === 'dry_up') return 'volume has not dried up (' + pct(v.volume_dryup_ratio * 100, 0) +
         ' of normal, want ' + pct((cfg.dryup_ratio || 0.85) * 100, 0) + ' or less)';
+      if (k === 'low_held') return 'the last T is still forming (its low is ' +
+        (v.bars_since_support ? v.bars_since_support + ' day' + (v.bars_since_support === 1 ? '' : 's') + ' old' : 'brand new') + ')';
       if (k === 'base_length') return 'base is only ' + v.base_length_bars + ' trading days long';
       if (k === 'first_depth') return 'first T is ' + pct(v.first_depth_pct, 0) + ' deep';
       return k.replace(/_/g, ' ');
